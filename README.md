@@ -971,10 +971,11 @@ container.
 
 `dji_sys` shells out `dji_verify -n <name> -o <out> <in.sig>` to turn
 `/data/upgrade/signimgs/*.sig` into `/data/upgrade/unsignimgs/*` before flashing.
-`dji_verify` (statically linked `libdji_sec.so`) flow, recovered by matching
-function sizes/callees to `libdji_sec.so`'s exported symbols and its own
-debug strings (`dji_image_verify_init/_header/_update/_final`,
-`dji_image_decrypt_scram_key`):
+Scope note: `-n` is only ever `normal` (boot) or `whitelist` — **module `.pro.fw.sig`
+never passes through `dji_verify`** (they are flashed over DUML to the MCUs). The full
+flow (now Ghidra-decompiled, `tools/ghidra/decompiled/dji_verify.c`; matched earlier to
+`libdji_sec.so`'s exported symbols and its debug strings `dji_image_verify_init/_header/
+_update/_final`, `dji_image_decrypt_scram_key`):
 
 1. `dji_image_verify_init` (0x13a4): opens 3 files (`rb`, 524-byte buffers),
    `system("cat /proc/cmdline | grep production")`, then **mmaps `/dev/mem` at
@@ -986,9 +987,13 @@ debug strings (`dji_image_verify_init/_header/_update/_final`,
 2. The PUEK is set as the image enc key (`failed to get enc key: 0x%08x` /
    `failed to set enc key`), and a per-image **scramble key** is decrypted from a
    stored field by `dji_image_decrypt_scram_key` (`failed to set scramble key`,
-   xrefs `0xe26`/`0xe4a`/`0xe84`). Which stored field is still open: the inner
-   header's `+0x12` is a build timestamp, not a key (see above), and the outer
-   `0x30` 16-byte per-file blob has been swept as a key with no hit.
+   xrefs `0xe26`/`0xe4a`/`0xe84`). Now fully resolved by the Ghidra decompile
+   (`NOTES/11` §10): the outer `+0x2c` key-ID (boot = `IAEK`, the 2nd half of the
+   `PRAKIAEK` tag) selects a **hardcoded key blob** in the binary — gated by
+   `system("cat /proc/cmdline | grep production")`, i.e. the production-vs-user
+   `PRAKIAEK`/`PRAKPUEK` split — and **standard software AES** (not the white-box)
+   CBC-decrypts the `+0x30` field (`9d7c5067…` for `normal.img`) into the 16-byte
+   scramble key. So `+0x30` is the *encrypted* scramble key, not a bare identifier.
 3. Body is decrypted block-wise (**AES-ECB**, see *Encryption classification*),
    payload SHA-256 digest checked (`payload digest is not consistent`). The
    digest is taken over the **encrypted** payload, and `dji_verify` writes the
@@ -1078,9 +1083,12 @@ plan in `NOTES/10_waes_whitebox.md`. Earlier `dji_verify` runs produced entropy-
   random-key baseline → the module body key is not OTP-derivable (MCU-side).
 - `tools/ghidra/DumpFuncs.java` + `tools/ghidra/decompiled/` — Ghidra 12.2 headless
   post-script that dumps every function's decompilation + string xrefs; committed
-  output for `libdji_sdr_sec.so` (the SAAK-rooted DUML session-key protocol).
-  Run: `JAVA_HOME=<jdk> DUMP_OUTDIR=<dir> analyzeHeadless <projdir> <proj> -import
-  <bin> -scriptPath tools/ghidra -postScript DumpFuncs.java -deleteProject`.
+  output for `libdji_sdr_sec.so` (the SAAK-rooted DUML session-key protocol) and
+  `dji_verify` (the boot/whitelist scramble-key path). Run: `JAVA_HOME=<jdk>
+  GHIDRA_HEADLESS_MAXMEM=3G DUMP_OUTDIR=<dir> analyzeHeadless <projdir> <proj> -import
+  <bin> -scriptPath tools/ghidra -postScript DumpFuncs.java -disable "Operand Reference
+  Analyzer" -deleteProject` (the heap bump + analyzer disable are needed: the operand-
+  reference analyzer OOMs on the white-box `.data` at the default headless heap).
 - `tools/arm_re.py` — stripped-ELF ARM helper: repairs zeroed section headers
   (brute-force `shoff`), lists functions from `.ARM.exidx` prel31 entries,
   vaddr↔file mapping, Thumb-2 disasm.

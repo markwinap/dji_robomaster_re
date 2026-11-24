@@ -282,3 +282,46 @@ exact pre-compression kernel image (which is not stored on the device — only t
 compressed-then-encrypted form and the decompressed-in-RAM form are available). This is
 the same wall as the module body: the S1 holds only ciphertext and white-box encryptors,
 never the plaintext+key pair a KPA requires.
+
+## 10. `dji_verify` decompiled — the scramble-key path is boot/whitelist-only
+
+Ghidra 12.2 headless decompiled `dji_verify` (114 functions; full dump at
+`tools/ghidra/decompiled/dji_verify.c` + `.xrefs.txt`). (Note: the operand-reference
+analyzer OOMs on this binary's white-box `.data`; run headless with
+`GHIDRA_HEADLESS_MAXMEM=3G` and `-disable "Operand Reference Analyzer"`.)
+
+**The decisive relevance result first:** `dji_verify -n <name>` is only ever invoked
+with `normal` (the boot image) and `whitelist` — confirmed across every script in the
+backup (`in_whitelist.sh`, `test_ota.sh`). Module `.pro.fw.sig` files **never pass
+through `dji_verify`**; they are flashed over the DUML/CAN bus to the target MCUs,
+which decrypt internally. So the scramble-key machinery below is a **boot/OTA-only**
+path and cannot yield a module body key.
+
+The scramble-key chain (`FUN_00010df0`, the `dji_image_decrypt_scram_key` wrapper):
+
+```
++0x2c key-ID  (boot: "IAEK", the 2nd half of the "PRAKIAEK" tag at +0x28)
+   └─ FUN_00011484: selects a HARDCODED key blob in dji_verify's .data,
+      gated by system("cat /proc/cmdline | grep production")  → production vs
+      user blob (this is the PRAKIAEK / PRAKPUEK split)
+FUN_00012110: standard AES (key schedule FUN_00011e38, 128/192/256-bit) over the blob
+FUN_000129c4: AES-CBC-decrypt the +0x30 field (normal.img: 9d7c5067ff8a4a9dae081eb47c49326d)
+              with that key  →  the per-image SCRAMBLE KEY (16 B)
+```
+
+Two corrections to earlier notes:
+
+1. The outer `+0x30` 16-byte field is **not** a bare key identifier — `+0x2c` is the
+   identifier; `+0x30` is the **encrypted scramble key**, unwrapped by standard AES
+   under a hardcoded production/user blob. (The earlier "swept +0x30 as a key, no hit"
+   was correct that it isn't *itself* a key — it is ciphertext.)
+2. The AES primitives here (`FUN_00012638` T-tables, `FUN_00011e38` key schedule) are
+   **standard software AES, not the white-box**. The white-box (`WAES_encrypt_real`)
+   is used for the signature/digest path, not the scramble unwrap.
+
+**Net for the goal:** the scramble key is offline-derivable in principle (hardcoded
+blob + container `+0x2c`/`+0x30`, no live OTP needed for the unwrap itself), but it
+unlocks nothing new — the boot kernel is already recovered in plaintext from RAM
+(`kernel_ram.bin`), and the boot *body* is separately white-box-encrypted (the
+scramble layer is not the body cipher). And it has zero bearing on module firmware,
+which never reaches `dji_verify`. The module body key stays MCU-side.
