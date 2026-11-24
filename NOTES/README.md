@@ -16,6 +16,7 @@ working state**, not polished documentation — the polished reference lives in
 | [`08_ota_0801.md`](08_ota_0801.md) | `0801` = plaintext jar-signed OTA ZIP; `/system.md5` digest = CRC-32 (manifest fully reconciled) + coverage gap; `PRAKPUEK` vs `PRAKIAEK` key split; OTA signature chain; `efuse`/OTP tooling |
 | [`09_blackbox_logs.md`](09_blackbox_logs.md) | The `blackbox` log subsystem as a **passive** DUML corpus: `dji.json` channel/port map, `dji_mb_parser` (official log analyzer, record-field vocabulary recovered from `.rodata`), `dji_mb_ctrl` (official DUML sender CLI), capture recipe |
 | [`10_waes_whitebox.md`](10_waes_whitebox.md) | The body cipher is **white-box AES**: where the white-box lives in `libdji_sec.so`/`dji_verify`, the corrected (de-scrambled) ELF section table, the two extraction routes (Unicorn emulation vs affine-mask removal), the `waes_emu.py` blocker, and an honest effort/risk assessment |
+| [`11_offline_harness_overnight.md`](11_offline_harness_overnight.md) | White-box emulation **now executes** (reloc/libc fixes, reusable `Waes()`); static proof that every S1 crypto path is **encryption-only** (no decrypt routine / no module body key S1-side); boot KPA is **compress-then-encrypt** with deflate as the compressor; the detached Docker overnight job and how to read its log |
 
 Conventions used throughout:
 

@@ -1023,23 +1023,33 @@ the kernel + initrd, which are decrypted into RAM and unpacked into the live roo
 - Initrd: unpacked into the running `rootfs /` (`mount` → `rootfs / rootfs ro`); the
   `0x07400000` load region is freed after unpack.
 
-The stored `KERN` is compressed (`0x2f44a8` stored vs `0x584690` live code), so the RAM copy
-is not a block-aligned ct/pt pair, and the whitebox body key still cannot be lifted from a
-pair — that needs the WAES tables in `libdji_sec.so` (`tools/waes_emu.py`, blocked on
-section recovery — the loader uses the wrong `shnum`; `libdji_sec.so`'s real `shnum` is
-**24**, not 27; full extraction plan in `NOTES/10_waes_whitebox.md`). Earlier `dji_verify`
-runs produced entropy-8.0 output (no decryption); its body path is a verifier, not a
-decryptor (see step 3 above).
+The stored `KERN` is smaller than the live kernel (`0x2f44a8` stored vs `0x74d438`
+live), so the pipeline is **compress-then-encrypt** (`stored = cipher(compress(kernel))`)
+and the RAM copy is not a block-aligned ct/pt pair. The compressor is **deflate**:
+`zlib(kernel, 9)` lands within 2% of the stored size. The whitebox body key still
+cannot be lifted from a pair until the exact white-box instance / pre-compression
+plaintext is pinned down — the WAES tables in `libdji_sec.so` now **emulate and
+execute cleanly** (`tools/waes_emu.py`, reloc + Python-libc fixes in); the open
+question is whether the boot body uses this same instance. Full status in
+`NOTES/11_offline_harness_overnight.md`; extraction plan in `NOTES/10_waes_whitebox.md`.
+Earlier `dji_verify` runs produced entropy-8.0 output (no decryption); its body path
+is a verifier, not a decryptor (see step 3 above).
 
 ### Tooling
 
 - `tools/fw_survey.py` — read-only `*.pro.fw.sig` survey: container + inner
   header fields, body entropy, AES-ECB repeated-block fingerprint, cross-image
   block intersections. Backs every number in the two sections above.
-- `tools/waes_emu.py` — Unicorn ARM emulator for `WAES_encrypt_paek`
-  (section-derived mappings, `R_ARM_RELATIVE`/`GLOB_DAT`/`JUMP_SLOT` relocation,
-  hand-written Thumb stubs for `memcpy`/`memmove`/`memset`/`memcmp`/`strlen`).
-  Needs the scrambled-`e_shnum` section recovery fixed before it runs.
+- `tools/waes_emu.py` — Unicorn ARM emulator for the white-box `WAES_encrypt_real`
+  (segment-derived mappings, full `R_ARM_RELATIVE`/`GLOB_DAT`/`GOT_BREL`/`JUMP_SLOT`
+  relocation, Python-side libc over a range-limited code hook, reusable `Waes()`
+  that snapshots/restores the writable image). **Now executes cleanly** (~21
+  encryptions/s); `WAES(00*16)=cab13702…`, `WAES(ff*16)=057812b2…`.
+- `tools/re_job.py` + `re_static.py` / `re_kpa.py` / `re_waes.py` / `re_common.py`
+  — offline RE harness: ELF recon of the security binaries, the boot-image
+  compress-then-encrypt KPA sweep, and the white-box battery + AES-ECB body-key
+  oracle. `re_job.py` orchestrates them as time-boxed subprocesses for a detached
+  run (see `NOTES/11_offline_harness_overnight.md`).
 - `tools/arm_re.py` — stripped-ELF ARM helper: repairs zeroed section headers
   (brute-force `shoff`), lists functions from `.ARM.exidx` prel31 entries,
   vaddr↔file mapping, Thumb-2 disasm.
@@ -1166,9 +1176,10 @@ so the ttyS1 console pinmux stays enabled regardless.)
   `upgrade.sh`)
 - `NOTES/` — session snapshots: status, module-firmware detail, DUML status, plan,
   the disproved-hypotheses list, the connected-device inventory, the cipher-mode
-  decision, the `0801` OTA / `/system.md5` digest / efuse-tooling findings, and the
-  `blackbox` log corpus (official `dji_mb_ctrl`/`dji_mb_parser` tooling)
-  (see [`NOTES/README.md`](NOTES/README.md))
+  decision, the `0801` OTA / `/system.md5` digest / efuse-tooling findings, the
+  `blackbox` log corpus (official `dji_mb_ctrl`/`dji_mb_parser` tooling), the
+  white-box-AES extraction plan, and the offline RE harness + detached overnight
+  job (see [`NOTES/README.md`](NOTES/README.md))
 - `robot/` — scripts that run **on** the S1 (deployed by `git push rm main` to
   `/data/robotdev`): `probe_devices.py` (DUML device discovery: bus endpoints +
   owners, liveness probes, version decode), `scan_hardware.py` (`/proc` + `/sys`
