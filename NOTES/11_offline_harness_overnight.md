@@ -163,11 +163,90 @@ encrypt). The recon's import/string scan found real **key-decrypt** functions:
 So the model refines to: **body = white-box encrypt (not invertible S1-side),
 but module/session/image *keys* are unwrapped with standard AES** via
 `dji_sdr_module_key_create` / `dji_sdr_session_key_decrypt` /
-`dji_image_decrypt_scram_key`. Those are the right targets for a module body
-key: they likely unwrap a per-module key from the OTP ladder.
+`dji_image_decrypt_scram_key`.
 
-**Next step (not yet run)**: emulate `libdji_sdr_sec.so`'s
-`dji_sdr_module_key_create` / `dji_sdr_session_key_decrypt`, linking the AES +
-`derive_sym_key` + `param_set_key` imports from `libdji_sec.so` (the same
-Unicorn harness, two `.so`s linked). If a created module key feeds the
-AES-ECB body oracle, that closes the module-key question.
+### 7.1 `libdji_sdr_sec.so` decompiled (Ghidra 12.2) — it is a *session* protocol
+
+I decompiled the 9 KB `libdji_sdr_sec.so` (68 functions; full dump committed at
+`tools/ghidra/decompiled/libdji_sdr_sec.so.c` + `.xrefs.txt`). It is **not** a
+firmware body cipher — it is the **DUML secure-session key exchange for the SDR
+module**, rooted in SAAK, with random time-seeded nonces. The whole ladder:
+
+```
+UAEK        = derive_upek()                         # from OTP (already extracted)
+SAAK        = param_get("SAAK", key=UAEK)           # 16 B, read from the encrypted param store
+secret_key  = derive_sym_key(SAAK, "secret code")   # 16 B   (FUN_00010afc)
+secret_rec  = fopen("data/sdr_sec_record")          # 28 B on-device file, NOT in our dumps
+secret_pt   = keystream_xor(secret_rec.enc, key=secret_key, ctr)   # 20 B  (FUN_000109d0)
+module_key  = derive_sym_key(SAAK, secret_pt[:16])  # 16 B   "module key gen: %s" (FUN_00010f08)
+```
+
+The two crypto primitives it uses (both standard, not white-box):
+
+- `FUN_000109b0(out,in,key)` = `AES-128-ECB-Encrypt(in)` (`AES_set_encrypt_key(...,0x80)`).
+- `FUN_000109d0(out,in,key,ctr)` = a **reversible XOR-keystream cipher**: `ctr[0]+=1;
+  ks=AES-ECB-Enc(key,ctr); out[0:16]=in[0:16]^ks`, then `ctr[0]+=1` again and
+  `out[16:20]=in[16:20]^ks[0:4]`. The *same* call encrypts and decrypts, which is
+  why `session_key_create` and `session_key_decrypt` both call it.
+
+Why this is a **session** key, not a firmware body key:
+
+- `dji_sdr_secret_code_generate` / `dji_sdr_session_key_create` seed with
+  `srand48(time(0))` + `lrand48()` — **random, per-run nonces**. A static flashed
+  firmware image cannot be encrypted with a per-session random key.
+- The record carries a **monotonic counter + crc32** and the code logs
+  `"warnning! session-key rollback"` — a replay/rollback guard, i.e. a live
+  key-exchange state machine, not a one-time image unwrap.
+- Root is **SAAK** (a session/auth key in the OTP ladder), not a firmware key.
+
+**Conclusion**: emulating this path cannot yield a `*.pro.fw.sig` body key, and it
+would additionally need the on-device `data/sdr_sec_record` (absent from every
+dump). So the planned overnight emulation is **not** worth running — it targets
+the wrong key. This is a *third* independent confirmation (after the static
+no-decrypt-routine scan and the 20k-input Route-A falsification) that the module
+body key lives on the **target MCU**, not the S1.
+
+`dji_verify`'s `dji_image_decrypt_scram_key` is the only remaining S1-side
+*image*-key path, but it unwraps the boot/OTA **scramble** key (the obfuscation
+layer on the white-box-encrypted boot body), not a module body key.
+
+## 8. OTP-ladder key search — the last offline route, falsified
+
+The module bodies are position-independent block-encrypted with a **per-module-ID
+key** (README *Encryption classification*). Since we already extracted the whole
+OTP TLV ladder from System RAM (`otp_ram.bin`: DAAK/DAEK/DRAK/SAAK/PUEK/UAEK/RARK),
+the one untested hypothesis was that the per-module key is derivable from it. I
+built `tools/key_search.py` to test exactly that:
+
+- **raw**: key == an OTP key verbatim (all 7 16-byte keys + `WAEK×4`).
+- **kdf**: `key = derive_sym_key(parent, label)` — the recovered KDF
+  (`AES-128-CBC-Enc(key=parent, iv=0, PKCS7pad(label→32))[:16]`) — for every
+  parent × label, where label ∈ {module ID as ASCII / hex-BE / hex-LE / int32-LE /
+  int32-BE / decimal, container tag, the `+0x30` key-hash, filename stem, "PUEK",
+  "UPEK"}.
+
+Result over **24 images × 96 candidate keys = 2304 (image,key) pairs**, scored on a
+0x2000-byte body sample: **every** best candidate scores `run=3, ent=7.98` — the
+random-key baseline floor. Zero plaintext hits. The module body key is **not**
+derivable from the extracted OTP ladder under standard AES-ECB.
+
+Two facts pin the model down:
+
+1. **PUEK is the payload key but not a standard-AES body key.** The RAM-TLV PUEK
+   `8120ca7f6cc9cb7f908a377ea0646c12` is the same value `dji_derivekey` accepts as
+   a parent on-device (README *dji_derivekey KDF*, `rc=0`), so it *is* the logical
+   payload-encryption key — yet it (and every KDF form of it) fails to decrypt any
+   module body as AES-ECB. The body cipher is the **white-box** codebook that bakes
+   the key into its tables, not AES under PUEK.
+2. **The module codebook is a *different* instance than the boot codebook.** The
+   `libdji_sec` WAES test vectors `WAES(00·16)=cab13702…` / `WAES(ff·16)=057812b2…`
+   do **not** appear as repeated blocks in any module body, so the module bodies use
+   a separate per-module-ID codebook that is not present on the S1.
+
+**Net**: boot/OTA body = the `libdji_sec` WAES instance (emulated, encrypt-only);
+module MCU bodies = a distinct per-module-ID codebook held on the **target MCU**.
+Three independent offline proofs now agree the module body key is not S1-side:
+static (no decrypt routine), Route-A battery (20k WAES outputs, 0 hits), and this
+OTP-ladder search (2304 pairs, all at baseline). Recovering a module body needs the
+MCU's own codebook (SWD/JTAG flash extraction — JTAG is fused off), which is out of
+scope. The S1-side crypto surface is otherwise fully mapped.

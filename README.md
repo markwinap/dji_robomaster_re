@@ -798,7 +798,10 @@ no OTP key (raw or KDF-derived) maps the `ff`/`00` padding run of an encrypted i
 ciphertext under standard AES-ECB, and the container `+0x30` field is a key *identifier*
 (`9d7c5067…` for `normal.img`, `5e8f7735…` for the `0801` OTA), not a KDF output. The body
 key is baked into the whitebox table in `libdji_sec.so`, so the OTP ladder authenticates /
-derives but does not by itself decrypt the image bodies. See `NOTES/07_cipher_mode.md`.
+derives but does not by itself decrypt the image bodies — confirmed by `tools/key_search.py`
+(2304 OTP-raw / `derive_sym_key` image×key pairs, all at the random-key baseline). The module
+MCU bodies use a *different* per-module-ID codebook than the boot body. See
+`NOTES/07_cipher_mode.md` and `NOTES/11_offline_harness_overnight.md` §8.
 
 ## Module MCU firmware (`*.pro.fw.sig`) — `IM*H` container + encryption
 
@@ -993,8 +996,19 @@ debug strings (`dji_image_verify_init/_header/_update/_final`,
    7.994 (`1200`). `dji_verify` is a verifier, not a decryptor.
 
 So the module payload key (**PUEK**) is stored in the device param store, wrapped
-with a key derived from **chip OTP at phys `0xe007c000`** — it cannot be recovered
-from flash dumps alone (OTP is not in any dumped partition). `UPEK` (a sibling
+with a key derived from **chip OTP at phys `0xe007c000`**. The MMIO window is
+firewalled, but the keymgr driver leaves a **plaintext copy of the fusebox TLV in
+System RAM**, which we recovered (`firmware_dump/ram_plaintext/otp_ram.bin`, see
+*OTP / eFuse key ladder*): `PUEK = 8120ca7f6cc9cb7f908a377ea0646c12`. That value is
+confirmed as the real payload key — `dji_derivekey` accepts it as a KDF parent
+(`rc=0`) — **yet it is not a standard-AES body key**: PUEK raw, and every
+`derive_sym_key(PUEK, module-id)` form, fail to decrypt any module body
+(`tools/key_search.py`, 2304 image×key pairs, all at the random-key baseline). The
+body cipher is the **white-box** codebook that bakes the key into its tables, and
+the module bodies use a *different* per-module-ID codebook than the boot/OTA body
+(the `libdji_sec` WAES vectors don't appear in any module body). So the module body
+key itself lives on the **target MCU**, not the S1 — see
+`NOTES/11_offline_harness_overnight.md` §8. `UPEK` (a sibling
 param) = white-box-AES of the `board_sn=` token from `/proc/cmdline`
 (`derive_upek`: fopen → `strstr("board_sn=")` → `strtok` → pad/SHA to 32 B →
 `WAES_encrypt_paek`). The white-box AES tables live in `.data` @0xa000
@@ -1025,12 +1039,14 @@ the kernel + initrd, which are decrypted into RAM and unpacked into the live roo
 
 The stored `KERN` is smaller than the live kernel (`0x2f44a8` stored vs `0x74d438`
 live), so the pipeline is **compress-then-encrypt** (`stored = cipher(compress(kernel))`)
-and the RAM copy is not a block-aligned ct/pt pair. The compressor is **deflate**:
-`zlib(kernel, 9)` lands within 2% of the stored size. The whitebox body key still
-cannot be lifted from a pair until the exact white-box instance / pre-compression
-plaintext is pinned down — the WAES tables in `libdji_sec.so` now **emulate and
-execute cleanly** (`tools/waes_emu.py`, reloc + Python-libc fixes in); the open
-question is whether the boot body uses this same instance. Full status in
+and the RAM copy is not a block-aligned ct/pt pair. The compressor is **deflate with a
+16 KB window**: `zlib` at `wbits=14, memLevel=9` lands within **0.24%** of the stored size
+(`0x2f2717` vs `0x2f44a8`); the standard 32 KB window (`wbits=15`) undershoots by 1.6% and
+`wbits=13` overshoots by 1%. The residual gap is the live RAM kernel differing from the
+on-disk pre-compression plaintext (relocation / decompression-stub artifacts), so block-level
+KPA still finds no exact ct/pt pair (450-variant sweep, 0 matches). The WAES tables in
+`libdji_sec.so` **emulate and execute cleanly** (`tools/waes_emu.py`); the open question is
+whether the boot body uses this same instance. Full status in
 `NOTES/11_offline_harness_overnight.md`; extraction plan in `NOTES/10_waes_whitebox.md`.
 Earlier `dji_verify` runs produced entropy-8.0 output (no decryption); its body path
 is a verifier, not a decryptor (see step 3 above).
@@ -1050,6 +1066,15 @@ is a verifier, not a decryptor (see step 3 above).
   compress-then-encrypt KPA sweep, and the white-box battery + AES-ECB body-key
   oracle. `re_job.py` orchestrates them as time-boxed subprocesses for a detached
   run (see `NOTES/11_offline_harness_overnight.md`).
+- `tools/key_search.py` — searches for the per-module-ID AES-ECB body key among the
+  extracted OTP ladder: every OTP key raw + every `derive_sym_key(parent, label)`
+  over module-id / container-field labels. 2304 image×key pairs, all at the
+  random-key baseline → the module body key is not OTP-derivable (MCU-side).
+- `tools/ghidra/DumpFuncs.java` + `tools/ghidra/decompiled/` — Ghidra 12.2 headless
+  post-script that dumps every function's decompilation + string xrefs; committed
+  output for `libdji_sdr_sec.so` (the SAAK-rooted DUML session-key protocol).
+  Run: `JAVA_HOME=<jdk> DUMP_OUTDIR=<dir> analyzeHeadless <projdir> <proj> -import
+  <bin> -scriptPath tools/ghidra -postScript DumpFuncs.java -deleteProject`.
 - `tools/arm_re.py` — stripped-ELF ARM helper: repairs zeroed section headers
   (brute-force `shoff`), lists functions from `.ARM.exidx` prel31 entries,
   vaddr↔file mapping, Thumb-2 disasm.
