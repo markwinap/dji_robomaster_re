@@ -13,7 +13,7 @@ Legend is the repo-wide one:
 
 Every payload builder in [`../tools/rm_move.py`](../tools/rm_move.py) is checked
 byte-for-byte against the SDK's own packers by
-[`../tools/check_rm_payloads.py`](../tools/check_rm_payloads.py): 19/19 identical.
+[`../tools/check_rm_payloads.py`](../tools/check_rm_payloads.py): 25/25 identical.
 
 ---
 
@@ -134,13 +134,37 @@ RX 550f04a209c90100c03f470011cc95
    len 15  900 -> 906  seq 1  attri 0xc0 (is_ack | need_ack)   payload [0x00, 0x11]
 ```
 
-Two frame-level facts that matter to a hand-rolled driver:
+That `0xc0` is worth noticing: the firmware's ack still has `need_ack = 2` set. The sim would
+have answered the same request with `0x80`, because `ResponseT(request)` forces
+`need_ack = !is_ack` — so match on bit 7, never on the whole byte
+(`12_sdk_api_map.md` §8 item 21).
+
+Three frame-level facts that matter to a hand-rolled driver:
 
 * **The sim does not check the payload CRC.** `decode_request` verifies SOF and the header
   crc8 only, never crc16 (`rmsim/src/protocol.cpp:133-161`). A frame with a garbage crc16
   still moves the simulated robot. Whether the real firmware checks it is **INFERENCE: yes**
   — gen-A computes it on every send and the header CRC exists separately.
 * **The length field is 10 bits** and includes the CRC bytes; `len = 13 + len(payload)`.
+* **`attri` only labels the reply, it does not gate it.** The deployed gen-A SDK asks for no
+  ack at all on several RM commands — `attri 0x00` for `RM_SPEED_SET` (`rm_module.py:147`),
+  `RM_FOLLOW_MODE_SET` (`:195`), `GIMBAL_EXT_CTRL_ACCEL` (`:478`), `RM_SYSTEM_LED_SET`
+  (`:720`) — and uses `0x20` for task-style commands (`:509`). gen-B's default is `0x40`:
+  `Msg.__init__` sets `_need_ack = 2` (`protocol.py:196`, "0 for no need, 1 for ack now,
+  2 for need when finish") and only the four protos marked `_cmdtype = DUSS_MB_TYPE_PUSH`
+  clear it (`:206-207`; the marks sit at `:640` `0x04/0x0c`, `:898` `0x3f/0x55`, `:1279`
+  `0x3f/0xb1`, `:1503` `0x3f/0x21`). Its per-send need-ack logic is **dead code**: `Msg.pack`
+  assigns `_neek_ack` — a typo'd attribute — at `:248` and `:251`, while the header byte is
+  built from `_need_ack` at `:266` (`12_sdk_api_map.md` §8 item 22). Both styles are accepted:
+  the sim answers **any**
+  registered command whether or not an ack was requested (`include/server.hpp:49-62`), and
+  its own packer asks out loud whether the no-ack case should be special-cased
+  (`ResponseT::encode_msg`, `src/protocol.cpp:108-111`). What changes is the reply's own
+  `attri`: `ResponseT(request)` sets `is_ack = request.need_ack()` and
+  `need_ack = !is_ack` (`include/protocol.hpp:26-33`), so a no-ack request gets a reply that
+  is **not flagged `is_ack`** (`0x20`). A driver that matches acks on that bit — as
+  `rm_move.py` and gen-B's client both do (`client.py:234`) — will wait for a frame that did
+  in fact arrive. Send `0x40` when you want to correlate.
 
 ---
 
@@ -200,7 +224,7 @@ Note the subtlety: the handshake is sent from a **separate, unbound** UDP socket
 (`SdkConnection.__init__`, `conn.py:240-242`) so its reply comes back to an ephemeral port,
 while the *command* socket then binds the port announced in the request
 (`BaseConnection.create()`, `conn.py:153-168`). The sim ignores the announced port entirely
-— pushes follow the last datagram it saw (§9).
+— pushes follow the endpoint pinned by frame 2 (§4 step 2, §8.2).
 
 ### Step 2 — `0x48/0x01` `VBUS_ADD_NODE`, on **20020**
 
@@ -214,7 +238,11 @@ On the sim this is the step that **arms the session**: `SubscribeAddNode::answer
 clears previous publishers, calls `update_client_endpoint()` and sets `connected = true`
 (`src/command.cpp:113-135`). `update_client_endpoint()` copies the current sender endpoint
 into `client_endpoint_` (`include/server.hpp:43-45`) — that is the address all later pushes
-are sent *to*. Without this frame the sim has no pinned client endpoint.
+are sent *to* (`Server::send(…, to_client = true)`, `src/server.cpp:62-67`; telemetry
+`src/topic.cpp:36`, events `include/event.hpp:28`, action progress
+`include/action.hpp:26`). It is the **only** call site of `update_client_endpoint()`, so the
+pin is set once, by this frame, and never refreshed by later commands. Without it the sim has
+no usable client endpoint.
 
 ### Step 3 — `0x3f/0xd5` `SDK_HEART_BEAT`, forever
 
@@ -260,11 +288,14 @@ decoder.
 * The sim internally negates `y` and `z` when applying the twist
   (`command_messages.hpp:604`) — that is its ROS-style internal frame, not a wire difference.
 * gen-B declares this proto `_cmdtype = DUSS_MB_TYPE_PUSH` (`protocol.py:1502`), so
-  `Msg.__init__` sets `need_ack = 0` (`dds.py:206`) and `send_sync_msg` takes the
-  fire-and-forget branch (`client.py:187-188`). **The SDK never waits for an ACK on this
-  opcode.** A raw driver that sends `attri 0x00` and then blocks for a reply will time out
-  against hardware; send `attri 0x40` if you want the ACK (the sim ACKs it either way —
-  `answer()` forces `is_ack = true`, `command_messages.hpp:607`).
+  `Msg.__init__` clears `need_ack` (`protocol.py:206-207`) and `send_sync_msg` takes the
+  fire-and-forget branch — plain `send_msg`, no ack wait (`client.py:188-189`). **The SDK
+  never waits for an ACK on this opcode.** A raw driver that sends `attri 0x00` and then
+  blocks for a reply will time out against hardware; send `attri 0x40` if you want the ACK.
+  The sim answers either way and *forces* the ack flag — `response.is_ack = true` at
+  `command_messages.hpp:607`, directly under the author's own comment wondering whether it
+  is a bug that the client sends this request without asking for an ack (`:606`) — the sim
+  noticing the same gen-B behaviour from the other side.
 * `chassis.drive_speed(x, y, z, timeout=…)`'s `timeout` is a **client-side** one-shot timer
   that sends a stop command if no newer command arrives (`chassis.py:408-414`). Nothing on
   the robot enforces it; a raw driver must send its own keepalive/stop.
@@ -324,7 +355,7 @@ The sim's `pose()` also negates `pos_y` (`{pos_x/100, -pos_y/100, deg2rad(pos_z/
 `command_messages.hpp:395`) — again its internal frame.
 
 Reply: `u8 retcode`, `u8 accept`. The sim fills `accept` from
-`accept_code(robot->submit_action(...))` (`command_messages.hpp:408-428`).
+`accept_code(robot->submit_action(...))` (`command_messages.hpp:409-428`).
 
 ### 5.4 Stopping
 
@@ -343,16 +374,58 @@ carries an `action_id` and a `action_ctrl` bit, and completion is reported out-o
 | chassis move progress | `0x3f/0x2a` `RM_CHASSIS_POSITION_TASK_PUSH` |
 | gimbal move / recenter progress | `0x3f/0xb1` `RM_GIMBAL_POSITION_TASK_PUSH` |
 
-* `action_ctrl = 0` starts, `1` cancels (`protocol.py:1240`, `chassis.py` action encoders).
-* `push_freq` bits 2+ of byte 1: `0` = 1 Hz, `1` = 5 Hz, `2` = 10 Hz.
-* The push carries `percent` and `action_state`; that is what makes
-  `action.wait_for_completed()` return (`12_sdk_api_map.md` §4.2).
+* `action_ctrl = 0` starts, `1` cancels (`protocol.py:1244`, packed with the push frequency at
+  `:1261`).
+* `push_freq` bits 2+ of byte 1: `0` = 1 Hz, `1` = 5 Hz, `2` = 10 Hz, anything else falls back
+  to 1 Hz (`command_messages.hpp:37-48`).
+* The reply is `u8 retcode`, `u8 accept`. The sim fills the second byte from `accept_code(...)`
+  (`command_messages.hpp:409-423`), which maps action states to `0` accepted
+  (running/started), `1` rejected (failed/undefined/rejected) or `2` already done
+  (succeed/stopped) (`:21-35`). **Trap:** that reply field is declared `bool accept` for every
+  movement opcode — `0x3f/0x25` (`:403`), `0x3f/0xb0` (`:1559`), `0x3f/0xb2` (`:1627`) — and
+  the reply encodes as `{0, accept}`, so the `2` collapses to `1`; only `0x3f/0xb5` keeps all
+  three values (`:814`). Read it as "0 = will run, non-zero = something went wrong" and use the
+  push below to tell success from failure (`12_sdk_api_map.md` §8 item 24).
+* **Progress arrives as its own frame, not as a vbus push.** `0x3f/0x2a` and `0x3f/0xb1` are
+  plain DUML frames with `attri 0x00` (`push->is_ack = false; push->need_ack = 0`,
+  `command_messages.hpp:417-418`), sent to the endpoint pinned by `0x48/0x01`
+  (`include/action.hpp:26` → `Server::send(…, to_client = true)`). A driver that only decodes
+  `0x48/0x08` (§8.2) never sees progress. gen-B routes them the same way: `is_ack == 0` frames
+  go to the *request* handler keyed on `(cmdset, cmdid)` (`client.py:249-263`), and both push
+  protos decode with `unpack_req` (`protocol.py:1438`, `:1292`).
+* Both pushes are 9 bytes, and the sim's encoder matches gen-B's unpacker byte for byte:
+
+  | offset | `0x3f/0x2a` chassis | `0x3f/0xb1` gimbal |
+  |---|---|---|
+  | 0 | `u8 action_id` | `u8 action_id` |
+  | 1 | `u8 percent` 0-100 | `u8 percent` 0-100 |
+  | 2 | `u8 action_state` | `u8 action_state` |
+  | 3,5,7 | `int16 pos_x, pos_y, pos_z` (cm, cm, 0.1°) | `int16 yaw, roll, pitch` (0.1°) |
+
+  (`protocol.py:1438-1443`/`:1292-1297` vs `include/action.hpp:63-72`/`:234-243`.) The sim
+  fills `percent` from remaining duration (`action.hpp:85-92`) and negates `pos_y` in the
+  feedback (`:98`) — its internal frame again. Neither SDK ever *sends* these: their
+  `pack_req()` returns `b''` (`protocol.py:1434-1435`, `:1289-1290`), so `rm_move.py`'s
+  `unpack_action_push()` is pinned against DJI's *unpackers* instead — see the last four
+  checks in `check_rm_payloads.py`, which also catch that gen-B's `ProtoPositionPush.unpack_req`
+  ignores its own `offset` argument (`:1438-1442`, `12_sdk_api_map.md` §8 item 23).
+* `action_state` values agree across both implementations: `0` running, `1` succeed,
+  `2` failed, `3` started (`gimbal.py:71-80` vs the sim's `Action::State`,
+  `include/robot/action.hpp:14-22`, which adds `4` undefined, `5` rejected, `6` stopped).
+  **Trap:** the gimbal push unpacker masks that byte `& 0x3` (`protocol.py:1295`, `:1302`)
+  while the chassis one does not (`:1441`, `:1448`) — so gen-B reads the sim's `6` (stopped)
+  as `2` (failed) on the gimbal path, and silently ignores it on the chassis path
+  (`action.py:154-162` has no `else`, whereas the gimbal path warns, `gimbal.py:79-81`). A raw
+  driver should match on `0`/`1`/`2` and treat everything else as terminal.
 * The sim **does not implement cancellation**: `PositionMove::answer` logs
   "Cancel action not implemented yet" and returns `true` anyway
-  (`command_messages.hpp:424-427`) — and in that branch `Response::accept` is never
+  (`command_messages.hpp:425-428`) — and in that branch `Response::accept` is never
   assigned, so the reply's second byte is uninitialised. Do not read meaning into it.
 * `Commands::add_subscriber_node()` and `unconnect()` both call `robot->stop_actions()`
   (`src/command.cpp:116`, `:210`) — reconnecting cancels whatever was moving.
+* gen-B's `ProtoPositionPush` is the one push proto **not** marked
+  `_cmdtype = DUSS_MB_TYPE_PUSH` (`protocol.py:1422-1424`, compare `:1279`), which only
+  matters if you ever send it — it never does.
 
 ---
 
@@ -366,8 +439,8 @@ driver is likely to send first.
 ```
 0   u8    action_id
 1   u8    action_ctrl | push_freq << 2
-2   u8    yaw_valid | roll_valid<<1 | pitch_valid<<2 | coordinate<<3   (SDK: 1|0|4|3<<3 = 0x1d)
-3   int16 yaw    0.1 deg, +-250 absolute
+2   u8    yaw_valid | roll_valid<<1 | pitch_valid<<2 | coordinate<<3
+3   int16 yaw    0.1 deg, +-250 absolute, +-500 relative
 5   int16 roll   0.1 deg
 7   int16 pitch  0.1 deg, [-20, 35] absolute, [-55, 55] relative
 9   u16 error
@@ -375,6 +448,19 @@ driver is likely to send first.
 13  u16 roll_speed
 15  u16 pitch_speed
 ```
+
+Ranges come from gen-B's checkers: `GIMBAL_YAW_TARGET_CHECKER` ±250 vs
+`GIMBAL_YAW_MOVE_CHECKER` ±500, `GIMBAL_PITCH_TARGET_CHECKER` [-20, 35] vs
+`GIMBAL_PITCH_MOVE_CHECKER` [-55, 55], move speeds 0-540 (`util.py:96-108`). Absolute and
+relative are the **same opcode** — what differs is the `coordinate` field and which checker the
+SDK applies, so a driver has to know which mode it asked for. `coordinate` values
+(`gimbal.py:29-34`): `0` NED, `1` CUR (relative to current), `2` CAR, `3` PNED, `4` YCPN,
+`5` YCPO. The SDK sends `4` for `moveto()` (default `COORDINATE_YCPN`, `gimbal.py:42`) and `1`
+for `move()` (`:245`), while the proto's own default is `3` (`protocol.py:1246`) — so byte 2 is
+`0x25` for `moveto`, `0x0d` for `move`, and `0x1d` for a bare proto, which is what
+`rm_move.py` emits. The sim reads those same three bits into frame choices: yaw `0` fixed,
+`1` gimbal, anything else chassis; pitch `0`/`3`/`4` fixed, otherwise gimbal
+(`command_messages.hpp:1532-1543`).
 
 ```
 551e048ac9091827403fb000081dc20100009cff000078000000780033c9   pitch -10 deg, yaw +45 deg @ 120 deg/s
@@ -406,14 +492,18 @@ table in [`12_sdk_api_map.md`](12_sdk_api_map.md) §4.4.
 
 ### 7.3 Blaster — `0x3f/0x51` `RM_SHOOT_CMD`
 
-One byte: `type << 4 | times`, `type` 0 = ball, 1 = 7 mm, 2 = both.
+One byte: `type << 4 | times`, `times` masked to 4 bits. `type` is **0 = gel/water ball,
+1 = IR** — both SDK generations agree and neither accepts a third value
+(`rm_ctrl.py:1278-1281`, `blaster.py:41-56`; `12_sdk_api_map.md` §4.3).
 
 ```
 550e0466c9091a27403f5103340b   three balls
 ```
 
 The S1's trigger and hopper motors are **not** reachable through the SDK at all
-(`12_sdk_api_map.md` §4.3).
+(`12_sdk_api_map.md` §4.3). The sim does even less: `BlasterFire::answer` logs `Ignoring …`
+and returns a one-byte response (`command_messages.hpp:1673-1676`), so firing cannot be
+tested against it.
 
 ### 7.4 Vbus-powered actuators
 
@@ -443,7 +533,8 @@ in gen-B (§8 item 3 there).
 ```
 
 Reply: `u8 retcode`, `u8 pub_node_id`, `u8 ack_sub_mode`, `u8 ack_msg_id`, `u32 ack_err_uid`
-(`protocol.py:1826-1840`).
+(`protocol.py:1826-1840`). The sim answers the same 8 bytes, `{0, pub_node_id, 0,0,0,0,0,0}`
+(`subscriber_messages.hpp:59-61`), so the length is agreed on both sides.
 
 The uuid table is identical in gen-B (`dds.py:61-80`) and the sim
 (`include/command_subjects.hpp`) — **VERIFIED** by cross-check. The useful ones:
@@ -484,9 +575,12 @@ Subject bodies (sim `encode()` vs gen-B `decode()`, both little-endian floats):
 
 ### 8.3 Unsubscribing / teardown
 
-`0x48/0x04` `DelSubMsg` (`u8 node_id`, `u8 msg_id`) removes one subscription; `0x48/0x02`
-`VBUS_NODE_RESET` tears the node down — the sim treats it as `unconnect()`
-(`12_sdk_api_map.md` §2 step 8).
+`0x48/0x04` `VBUS_DEL_MSG` removes one subscription. Its payload is **3 bytes and starts with
+`sub_mode`**, unlike `0x48/0x03` which starts with `node_id`: `u8 sub_mode`, `u8 node_id`,
+`u8 msg_id` (gen-B `ProtoDelMsg`, `protocol.py:1770-1793`; sim `DelMsg`,
+`subscriber_messages.hpp:68-79` — both agree, so a `[node_id, msg_id]` pair is wrong on
+both). Reply is a single `u8 retcode`. `0x48/0x02` `VBUS_NODE_RESET` (`u8 node_id`) tears the
+whole node down — the sim treats it as `unconnect()` (`12_sdk_api_map.md` §2 step 8).
 
 ---
 
@@ -499,16 +593,28 @@ robot where to send H.264; the endpoint itself is opened separately
 Sim behaviour, worth knowing if the sim is the test bed (VERIFIED):
 
 * `create_video_streamer(..., bool udp = false)` (`include/streamer.hpp:19-22`,
-  `src/streamer.cpp:37-42`) → **TCP acceptor on 40921 by default**, matching gen-B's
-  `ep_conf` which also says `tcp` for both video and audio.
-* `VIDEO_STREAMER_ALLOW_TCP` (`src/streamer.cpp:9`) is a **dead macro** — defined, never
-  referenced, so it gates nothing.
+  `src/streamer.cpp:36-42`) → **TCP acceptor on 40921 by default** (`PORT 40921`,
+  `src/streamer.cpp:6`; bound at `:88-90`, accepted at `:102`), matching gen-B's `ep_conf`
+  which also says `tcp` for both video and audio (`config.py:143`, `:146`).
+* `VIDEO_STREAMER_ALLOW_TCP` (`src/streamer.cpp:8`) is a **dead macro** — defined as `false`,
+  never referenced anywhere else in the tree, so it gates nothing.
 * `udp_video_stream` defaults to `false` (`include/robomaster.hpp:21`) and nothing in the
   sim sets it (`src/robomaster.cpp:38` just forwards it). In UDP mode the streamer **binds
-  local port 11111** (`src/streamer.cpp:8`, `:113-118`) and sends *to* `client:40921`
-  (`:128-130`) — i.e. the client must listen on 40921, not connect to it.
-* `DEFAULT_BITRATE 200000` (`include/streamer.hpp:16`).
-* Audio (40922) is expected by the SDK and **never opened by the sim**.
+  local port 11111** (`UDP_PORT 11111`, `src/streamer.cpp:7`; constructor `:112-121`) and
+  sends *to* `client:40921` (`start_socket`, `:127-130`) — i.e. the client must listen on
+  40921, not connect to it.
+* `StreamCtrl::answer` only acts on `ctrl == 2` (video); `ctrl == 1` and `ctrl == 3` are
+  ignored, so audio never streams (`command_messages.hpp:927-952`). The destination it uses is
+  `cmd->sender_endpoint()` — the source address of the **most recent datagram** on the command
+  socket (`:941`, `src/server.cpp:53`) — not the IP announced in `0x3f/0xd4` and not the
+  endpoint pinned for telemetry pushes (§4 step 2).
+* In TCP mode that address is ignored anyway: `start_socket` arms **one** `async_accept` on
+  40921 and only sets `active` once a client connects (`src/streamer.cpp:100-108`). So the
+  driver must send `0x3f/0xd2` *first*, then connect — and because nothing re-arms the
+  acceptor, a dropped connection needs another `0x3f/0xd2`.
+* `DEFAULT_BITRATE 200000` (`include/streamer.hpp:14`).
+* Audio (40922) is expected by the SDK (`config.py:146`) and **never opened by the sim** —
+  there is no audio streamer class in the tree at all.
 
 ---
 
@@ -533,8 +639,12 @@ proves it.
 | 12 | **An ACK is not proof of actuation.** The sim ACKs hardware it was not built with | check the payload `retcode`/`accept`, and read telemetry to confirm motion (§7.4 of `12_sdk_api_map.md`) |
 | 13 | **`0x3f/0x26` looks real but is dead** | use `0x3f/0x20` for wheel speeds (`12_sdk_api_map.md` §8 item 2) |
 | 14 | **`0x3f/0xd4`'s reply port is meaningless** — the robot does not pick a port | bind the port you announced yourself (§4 step 1) |
-| 15 | **Push destination is whatever the last datagram came from** | keep sending from one socket; NAT or rebinding silently redirects telemetry (§4 step 2) |
+| 15 | **Push destination is pinned once, by `0x48/0x01`** | keep sending from that same socket; rebinding, restarting the client, or NAT re-mapping after the handshake silently sends telemetry to the stale endpoint (§4 step 2) |
 | 16 | **`0x3f/0xd1` reply is one byte**; `0x3f/0xd4`'s is `retcode, state, ip[4]` | parse per-opcode, not by a shared header |
+| 17 | **ACK bytes are not comparable across generations**: firmware `0xc0`, sim `0x80`, and a no-ack request gets an unflagged `0x20` reply | test bit 7 (`is_ack`) only; send `attri 0x40` when you want a correlatable reply (§3, `12_sdk_api_map.md` §8 item 21) |
+| 18 | **Action progress is not a vbus push** — it is a plain `0x3f/0x2a` / `0x3f/0xb1` frame with `is_ack = 0` | decode those opcodes by themselves; match `action_state` on 0/1/2 and treat anything else as terminal (gen-B masks `& 0x3` on the gimbal path, so the sim's `6` stopped reads as `2` failed) (§6) |
+| 19 | **Video: the stream socket is armed by the command, not by the handshake** — one `async_accept`, `active` only after you connect, target = last datagram's source | send `0x3f/0xd2` first, then connect to 40921; re-send `0x3f/0xd2` after any drop, and send it from the socket you want the stream to land on (§9) |
+| 20 | **The action reply's `accept` byte cannot tell "refused" from "already finished"** — the sim assigns a 3-valued code to a `bool` on every movement opcode | treat non-zero as a generic failure and confirm the outcome from the push's `action_state` instead (§6, `12_sdk_api_map.md` §8 item 24) |
 
 ---
 
@@ -577,8 +687,9 @@ Design notes:
 
 [`../tools/check_rm_payloads.py`](../tools/check_rm_payloads.py) is the conformance test:
 it imports the real SDK (`--sdk <path>/src`) and compares each of its `pack_req()` outputs
-with ours — 19 checks, 0 failures against `dji-sdk/RoboMaster-SDK` master. Run it after
-touching any builder in `rm_move.py`.
+with ours, plus the progress-push decoder against its `unpack_resp()` — 25 checks, 0 failures
+against `dji-sdk/RoboMaster-SDK` master. Run it after touching any builder or decoder in
+`rm_move.py`.
 
 ---
 
@@ -592,8 +703,12 @@ touching any builder in `rm_move.py`.
 | subject UUID table | **VERIFIED** | gen-B `dds.py:61-80` ≡ sim `command_subjects.hpp` |
 | affine speed encoding in `0x3f/0x25` | **VERIFIED** | gen-B `chassis.py:59,67` ≡ sim `command_messages.hpp:397,399` |
 | sim ports 20020/30030, UDP-only, 3 s heartbeat, `connected` set by `0x48/0x01` | **VERIFIED** | sim source, cited inline |
-| sim video TCP-40921 default, UDP mode binds 11111 → client 40921, dead `VIDEO_STREAMER_ALLOW_TCP` | **VERIFIED** | sim `src/streamer.cpp:7-9,37-42,117-134` |
+| sim video: `ctrl == 2` only, TCP-40921 default with a one-shot accept, UDP mode binds 11111 → client 40921, dead `VIDEO_STREAMER_ALLOW_TCP` | **VERIFIED** | sim `src/streamer.cpp:6-8,36-42,88-90,100-130`, `command_messages.hpp:927-952` |
+| action progress push layout (9 bytes) and the `action_state` enum | **VERIFIED** | gen-B `protocol.py:1292-1297`, `:1438-1443` ≡ sim `action.hpp:63-72`, `:234-243`; enum `gimbal.py:71-80` ≡ `robot/action.hpp:14-22`; our decoder pinned by `check_rm_payloads.py` |
+| gen-B's `attri` is always `0x40`/`0x00` because `pack` writes `_neek_ack` | **VERIFIED** (source fact) | `protocol.py:248,251,266` |
+| sim's action-reply `accept` is a `bool`, so `accept_code`'s `2` collapses to `1` | **VERIFIED** | sim `command_messages.hpp:21-35` vs `:403`, `:1559`, `:1627` (`uint8_t` only at `:814`) |
 | sim does not verify crc16 | **VERIFIED** | `rmsim/src/protocol.cpp:133-161` |
+| reply `attri` differs: firmware `0xc0`, sim `0x80` | **VERIFIED** (one live frame) | `README.md` capture vs sim `include/protocol.hpp:26-33` |
 | **the network handshake sequence end-to-end** | **INFERENCE** | gen-B source only; never observed on the wire |
 | port 20020 is the real robot's command port | **INFERENCE** | gen-B constant + sim; 20212 seen listening on hardware and unexplained (`12_sdk_api_map.md` §8 item 8) |
 | TCP transport path | **INFERENCE** | gen-B only; the sim cannot serve it |

@@ -271,14 +271,19 @@ The start call also registers a **push** opcode — gen-A via
 `event_task['cmd_set']/['cmd_id']`, gen-B via the action class's `_push_proto_cls` — and
 that push is the only completion signal, which is what `action.wait_for_completed()` blocks
 on. Those push opcodes (`0x3f/0x2a`, `0xb1`, `0xb4`, `0xb6`, `0xb8`) are marked **P** in the
-sim column: the sim defines and emits them, but they have no request handler.
+sim column: the sim defines and emits them, but they have no request handler. They are **not**
+vbus pushes: each one is a plain DUML frame with `is_ack = 0` sent to the endpoint pinned by
+`0x48/0x01` (`rmsim/include/action.hpp:26`, `command_messages.hpp:417-418`), and gen-B routes
+`is_ack == 0` frames to the request handler keyed on `(cmdset, cmdid)` (`client.py:249-263`).
+The two movement pushes are 9 bytes — `u8 action_id`, `u8 percent`, `u8 action_state`, then
+`int16 ×3` position or angles; layout table and citations in `13_wire_driver_guide.md` §6.
 
 ### 4.1 Chassis / movement
 
 | SDK API (gen-B) | DUML | payload (little-endian) | gen-A | sim |
 |---|---|---|---|---|
 | `chassis.drive_wheels(w1,w2,w3,w4)` | `0x3f/0x20` `RM_WHEEL_SPEED_SET` | `int16 ×4` rpm | `Chassis.set_wheel_speed` | **S** |
-| `chassis.drive_speed(vx,vy,vz)` | `0x3f/0x21` `RM_SPEED_SET` | `float ×3` — m/s, m/s, rad/s | `Chassis.set_move_speed` | **S** |
+| `chassis.drive_speed(vx,vy,vz)` | `0x3f/0x21` `RM_SPEED_SET` | `float ×3` — m/s, m/s, **deg/s** (bounds ±3.5, ±3.5, ±600; `chassis.py:398-400`) | `Chassis.set_move_speed` | **S** |
 | `chassis.move(x,y,z,xy_speed,z_speed)` → `ChassisMoveAction` | `0x3f/0x25` `RM_POSITION_SET` | `u8 action_id`, `u8 action_ctrl\|freq<<2`, `u8 ctrl_mode`, `u8 axis_mode`, `int16 ×3 pos_x/y/z`, `u8 vel_xy_max`, `int16 agl_omg_max` | `Chassis.set_position_cmd` | **S** |
 | `chassis.stop()` | reuses `0x3f/0x21` with zeros | — | `Chassis.set_wheel_speed(0,0,0,0)` | **S** |
 | `chassis.stick_overlay(fusion_mode)` | `0x3f/0x28` `RM_SPEED_MODE_SET` | `u8 mode` | `Chassis.set_stick_overlay` | **—** |
@@ -341,8 +346,16 @@ absolute targets are pitch `[-20, 35]°`, yaw `[-250, 250]°`; *relative* moves 
 
 | SDK API (gen-B) | DUML | payload | gen-A | sim |
 |---|---|---|---|---|
-| `blaster.fire(type, times)` | `0x3f/0x51` `RM_SHOOT_CMD` | `buf[0] = type << 4 \| times` — `type`: 0 = ball, 1 = 7 mm bullet, 2 = both | `Gun.set_cmd_fire` | **S** |
+| `blaster.fire(type, times)` | `0x3f/0x51` `RM_SHOOT_CMD` | `buf[0] = type << 4 \| times` — `type`: 0 = gel/water ball, 1 = IR | `Gun.set_cmd_fire` | **S** |
 | `blaster.set_led(r,g,b, effect, …)` | `0x3f/0x55` `RM_GUN_LED_SET` | `u8 mode<<4\|effect`, `u8 r,g,b`, `u8 times`, `u16 t1,t2` | `Gun.set_led` | **S** |
+
+The `type` mapping is **the same in both SDK generations** and has no third value: the
+deployed code maps `type='gel'` → 0 and `type='ir'` → 1 (`rm_ctrl.py:1270,1278-1281`) and
+packs `((mode << 4) & 0xf0) + (count & 0x0f)` (`rm_module.py:345`); gen-B maps
+`WATER_FIRE` → 0, `INFRARED_FIRE` → 1 and **warns and refuses** on anything else
+(`blaster.py:41-56`). The sim decodes `times = byte & 0xF`, `type = byte >> 4`
+(`command_messages.hpp:1651-1661`) and then does nothing with it — `BlasterFire::answer`
+logs `Ignoring …` and returns an empty (one-byte) response (`:1673-1676`).
 
 The S1's trigger/pellet-hopper motors are not reachable through the SDK at all — only the
 fire command and the trigger LED.
@@ -398,10 +411,15 @@ then decode H.264 through `libmedia_codec` + OpenCV (`media.py`).
 
 The sim's `StreamCtrl::answer` only acts on `ctrl == 2`: it calls
 `robot->start_streaming(1280,720 / 960,540 / 640,360)` and starts a `VideoStreamer` pointed
-at the *command sender's* address (`command_messages.hpp:927-950`). `ctrl == 1` and
+at the *command sender's* address — `cmd->sender_endpoint()`, i.e. the source of the most
+recent datagram on the command socket (`command_messages.hpp:927-950`, `src/server.cpp:53`),
+**not** the IP announced in `0x3f/0xd4` and not the pinned push endpoint (§7). `ctrl == 1` and
 `ctrl == 3` are ignored, so **audio capture does not work in simulation**. The streamer
-binds port **40921** and supports TCP (default) or UDP (`rmsim/src/streamer.cpp:7-9`),
-re-encoding the robot's rendered frame with an ffmpeg `Encoder` at `DEFAULT_BITRATE`.
+binds port **40921** and supports TCP (default) or UDP (`rmsim/src/streamer.cpp:6-8`),
+re-encoding the robot's rendered frame with an ffmpeg `Encoder` at `DEFAULT_BITRATE`. In TCP
+mode the address is ignored entirely: `start_socket` arms **one** `async_accept` and only then
+sets `active` (`src/streamer.cpp:100-108`), so the client must connect *after* sending
+`0x3f/0xd2`, and reconnecting needs another `0x3f/0xd2` because nothing re-arms the acceptor.
 
 ### 4.6 Vision (colour / robot detection)
 
@@ -737,7 +755,7 @@ Ports (VERIFIED in `rmsim/src/robomaster.cpp:35-36`, `src/discovery.cpp:25-26`,
 | 39393 | UDP | discovery sender's bind port |
 | 40927 | UDP broadcast | SN advertisement, consumed by `scan_robot_ip(sn=…)` |
 | 45678 | UDP broadcast | encrypted `STAConnInfo` blob, consumed by `ConnectionHelper.wait_for_connection` |
-| 40921 | TCP by default | H.264 video stream, pointed at the command sender's address. `create_video_streamer(..., bool udp = false)` (`include/streamer.hpp:19-22`, `src/streamer.cpp:37-42`) and `udp_video_stream = false` (`include/robomaster.hpp:21`), so the default is a TCP acceptor. In UDP mode the streamer binds **local 11111** and sends *to* `client:40921` (`src/streamer.cpp:8`, `:113-118`, `:128-130`) — the client must listen, not connect. |
+| 40921 | TCP by default | H.264 video stream, pointed at the command sender's address. `create_video_streamer(..., bool udp = false)` (`include/streamer.hpp:19-22`, `src/streamer.cpp:36-42`) and `udp_video_stream = false` (`include/robomaster.hpp:21`), so the default is a TCP acceptor bound at `src/streamer.cpp:88-90` (`PORT`, `:6`) with a single one-shot `async_accept` (`:100-108`). In UDP mode the streamer binds **local 11111** (`UDP_PORT`, `:7`; ctor `:112-121`) and sends *to* `client:40921` (`:127-130`) — the client must listen, not connect. |
 | 40922 | TCP | audio — **the SDK expects it, the sim never opens it** |
 
 Behaviour worth remembering when using the sim as a test bed:
@@ -904,14 +922,14 @@ Behaviour worth remembering when using the sim as a test bed:
     `:67-72` where `aa` doubles as the retcode, the angle getter `:1207-1211`), so this is an
     isolated bug — but it is exactly the kind of thing a fake-robot implementation would copy.
 18. **`VIDEO_STREAMER_ALLOW_TCP` is a dead macro.** Defined as `false` at
-    `rmsim/src/streamer.cpp:9` and never referenced anywhere else in the repo, so it gates
+    `rmsim/src/streamer.cpp:8` and never referenced anywhere else in the repo, so it gates
     nothing — the TCP/UDP choice is made solely by the `udp` argument of
-    `create_video_streamer` (`src/streamer.cpp:37-42`). Reading it as "the sim disables TCP
+    `create_video_streamer` (`src/streamer.cpp:36-42`). Reading it as "the sim disables TCP
     video" is a misreading.
 19. **The sim's action-cancel branch replies with an uninitialised byte.**
-    `PositionMove::answer` (`include/command_messages.hpp:408-428`) sets `response.accept`
-    only in the `action_ctrl == 0` branch; the cancel branch logs "Cancel action not
-    implemented yet" and returns `true`, so `Response::encode`'s `{0, accept}` emits an
+    `PositionMove::answer` (`include/command_messages.hpp:409-429`) sets `response.accept`
+    only in the `action_ctrl == 0` branch; the cancel branch (`:425-428`) logs "Cancel action
+    not implemented yet" and returns `true`, so `Response::encode`'s `{0, accept}` emits an
     indeterminate second byte. A driver must not read meaning into the `accept` byte of a
     cancel reply.
 20. **gen-B discovery mutates a config global, so port choice is order-dependent.**
@@ -924,6 +942,58 @@ Behaviour worth remembering when using the sim as a test bed:
     45678 (`rmsim/src/discovery.cpp:25-26`, and its `:16-24` comment describes exactly this
     client-side split), so the behaviour is real — but a driver that calls the two functions
     in the wrong order silently listens on the wrong port.
+21. **The sim's ACK byte is not the firmware's.** The only live-verified reply on record
+    (`README.md`: `RX 550f04a209c90100c03f470011cc95`) has `attri 0xc0` = `is_ack`
+    **plus** `need_ack = 2` — the firmware's ack itself carries a need-ack request (or
+    DJI encodes something else in bits 6:5 of an ack; nothing observed shows the robot
+    expecting a reply to it). The request that produced it asked `attri 0x40`
+    (`README.md`: `TX 550d0433c9090100403f4750ef`), so the simplest reading is that
+    the firmware keeps the request's need-ack field and just sets bit 7. The sim
+    derives its reply from `ResponseT(request)`, which sets `is_ack = request.need_ack()`
+    and `need_ack = !is_ack` (`include/protocol.hpp:26-33`), so the same request is
+    answered with `attri 0x80`. A driver that compares the whole
+    `attri` byte instead of just bit 7 therefore behaves differently against sim and
+    hardware. The sim also answers commands that never asked for an ack
+    (`include/server.hpp:49-62`), and its own packer asks out loud whether the no-ack
+    case should be special-cased (`src/protocol.cpp:108-111`). gen-A also sends
+    several RM commands with `attri 0x00` (`rm_module.py:147,195,478,720`), so requests
+    that ask for no ack are normal traffic — their sim reply simply arrives unflagged
+    (`0x20`).
+22. **gen-B's per-send need-ack logic is dead code.** `Msg.pack` assigns `self._neek_ack`
+    (a typo'd attribute, two e's) at `protocol.py:248` (the ack path) and `:251`
+    (the request path, `_cmdtype == DUSS_MB_TYPE_REQ`), while the header byte is built
+    from `self._need_ack` at `:266`. Nothing ever reads `_neek_ack`, so the only thing
+    that shapes the wire byte is the constructor: `_need_ack = 2` by default (`:196`,
+    "0 for no need, 1 for ack now, 2 for need when finish") and `0` for the four
+    protos marked `_cmdtype = DUSS_MB_TYPE_PUSH` (`:206-207`; the marks sit at `:640`
+    `0x04/0x0c`, `:898` `0x3f/0x55`, `:1279` `0x3f/0xb1`, `:1503` `0x3f/0x21`). Every
+    gen-B request is therefore `attri 0x40` or `0x00`, and its own replies are `0x80`
+    because `Client.resp_msg` sets `_is_ack = True` and `_need_ack = 0`
+    (`client.py:191-194`).
+23. **gen-B's action-push protos are unpack-only, and one of them ignores its `offset`.**
+    `ProtoPositionPush.pack_req()` and `ProtoGimbalActionPush.pack_req()` both `return b''`
+    (`protocol.py:1434-1435`, `:1289-1290`) — DJI never sends these, only reads them, so there
+    is no SDK packer to compare a driver's encoder against. Worse, `ProtoPositionPush.unpack_req`
+    indexes `buf[0]`, `buf[1]`, `buf[2]` and `unpack_from(buf, 3)` while **ignoring** the
+    `offset` parameter its own signature declares and its `unpack_resp` honours
+    (`:1438-1442` vs `:1445-1449`). `Client` happens to call it with a zero-offset payload, so
+    the bug is invisible in DJI's own stack, but any driver that reuses that pattern on a
+    framed buffer reads the header instead of the payload. `tools/check_rm_payloads.py` pins
+    our decoder against `unpack_resp`'s offset-aware behaviour (25 checks).
+24. **The sim's `accept` byte is a `bool` for five of its six action replies, so
+    `accept_code`'s third value never reaches the wire.** `accept_code()` returns a
+    `uint8_t` of 0 (running/started), 1 (failed/undefined/rejected) or 2
+    (succeed/stopped) (`command_messages.hpp:21-35`), but the reply field it is assigned to is
+    `bool accept` in `PlaySound` `0x3f/0xb3` (`:329`, `:344`), `PositionMove` `0x3f/0x25`
+    (`:403`, `:423`), `ServoCtrlSet` `0x3f/0xb7` (`:1355`, `:1376`), `GimbalRotate`
+    `0x3f/0xb0` (`:1559`, `:1576`) and `GimbalRecenter` `0x3f/0xb2` (`:1627`, `:1642`); only
+    `RoboticArmMoveCtrl` `0x3f/0xb5` declares `uint8_t accept` (`:814`, `:835`). Since every
+    reply encodes as `{0, accept}` (`:331`, `:405`, `:816`, `:1357`, `:1561`, `:1629`), the
+    2 collapses to 1 — "the action was already finished" and "the action was refused" are the
+    same byte on every movement opcode a driver uses. Read `accept` as
+    "0 = will run, non-zero = something went wrong", and use the progress push (§6) to tell
+    success from failure.
+
 
 ---
 

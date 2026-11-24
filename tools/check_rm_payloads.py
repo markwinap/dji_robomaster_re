@@ -9,6 +9,7 @@
 
 import argparse
 import os
+import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,9 +30,11 @@ def main():
     import rm_move as ours
 
     fails = 0
+    total = 0
 
     def cmp(name, sdk_bytes, our_bytes):
-        nonlocal fails
+        nonlocal fails, total
+        total += 1
         ok = bytes(sdk_bytes) == bytes(our_bytes)
         if not ok:
             fails += 1
@@ -72,6 +75,8 @@ def main():
     p = protocol.ProtoBlasterFire()
     p._times = 3
     cmp("fire 0x3f/0x51", p.pack_req(), ours.p_fire(3))
+    p._type, p._times = 1, 5
+    cmp("fire ir", p.pack_req(), ours.p_fire(5, kind=1))
 
     cmp("sdkmode 0x3f/0xd1", protocol.ProtoSetSdkMode().pack_req(), ours.p_sdk_mode(True))
     p = protocol.ProtoSetSdkMode()
@@ -98,9 +103,41 @@ def main():
     p._sub_uid_list, p._sub_data_num, p._sub_freq = uids, 3, 10
     cmp("add_sub 0x48/0x03", p.pack_req(), ours.p_add_sub(0xC9, 1, uids, 10))
 
+    p = protocol.ProtoDelMsg()
+    p._node_id, p._msg_id = 0xC9, 1
+    cmp("del_sub 0x48/0x04", p.pack_req(), ours.p_del_sub(0xC9, 1))
+
     cmp("get_sn 0x00/0x51", protocol.ProtoGetSn().pack_req(), ours.p_sn())
 
-    print("%d checks, %d failures" % (19, fails))
+    # Action-progress pushes are receive-only in both SDKs (their pack_req() returns b''), so
+    # compare *unpackers* on a buffer built the way the sim's encoder does
+    # (rmsim/include/action.hpp:63-72, :234-243).
+    raw = struct.pack("<BBBhhh", 1, 55, 6, -1234, 32767, -350)
+    for cls, gimbal, tag in ((protocol.ProtoPositionPush, False, "push 0x3f/0x2a"),
+                             (protocol.ProtoGimbalActionPush, True, "push 0x3f/0xb1")):
+        p = cls()
+        p.unpack_req(raw)
+        coords = ((p._pos_x, p._pos_y, p._pos_z) if not gimbal
+                  else (p._yaw, p._roll, p._pitch))
+        sdk = struct.pack("<BBBhhh", p._action_id, p._percent, p._action_state, *coords)
+        o = ours.unpack_action_push(raw, gimbal=gimbal)
+        cmp(tag, sdk, struct.pack("<BBBhhh", o["action_id"], o["percent"],
+                                  o["action_state"], *o["fields"]))
+    # gen-B masks the gimbal path's state byte & 0x3 (protocol.py:1295) but not the chassis
+    # path (:1441), while the sim sends 6 = stopped. Our default keeps the raw byte, which is
+    # what a driver should match on.
+    o = ours.unpack_action_push(raw)
+    cmp("state unmasked", bytes([raw[2]]), bytes([o["action_state"]]))
+    # gen-B's ProtoPositionPush.unpack_req ignores its offset argument (buf[0], :1439) while
+    # unpack_resp honours it (:1446). Our decoder slices, so it matches the offset-aware one.
+    p = protocol.ProtoPositionPush()
+    p.unpack_resp(b"\x00" * 4 + raw, 4)
+    o = ours.unpack_action_push(b"\x00" * 4 + raw, offset=4)
+    cmp("push offset", struct.pack("<BBBhhh", p._action_id, p._percent, p._action_state,
+                                   p._pos_x, p._pos_y, p._pos_z),
+        struct.pack("<BBBhhh", o["action_id"], o["percent"], o["action_state"], *o["fields"]))
+
+    print("%d checks, %d failures" % (total, fails))
     return 1 if fails else 0
 
 

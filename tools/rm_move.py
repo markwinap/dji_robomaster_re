@@ -130,6 +130,25 @@ def p_gimbal_recenter(speed=100, action_id=0, action_ctrl=0, freq=2):
     return bytes(buf)
 
 
+ACTION_STATE = {0: "running", 1: "succeed", 2: "failed", 3: "started",
+                4: "undefined", 5: "rejected", 6: "stopped"}
+
+
+def unpack_action_push(data, gimbal=False, offset=0):
+    """Decode a 0x3f/0x2a or 0x3f/0xb1 action-progress push (9 bytes).
+
+    Layout is gen-B's unpacker — protocol.py:1438-1443 (chassis), :1292-1297 (gimbal) — which
+    matches the sim's encoder (rmsim/include/action.hpp:63-72, :234-243). These arrive as plain
+    frames with `is_ack = 0`, *not* as 0x48/0x08 vbus pushes. `gimbal=True` reproduces gen-B's
+    `& 0x3` mask on the state byte, which turns the sim's 6 (stopped) into 2 (failed); the
+    chassis path does not mask. `offset` is honoured like gen-B's `unpack_resp`; note that
+    gen-B's `unpack_req` for this proto ignores it (`buf[0]`, `:1439`)."""
+    state = data[offset + 2] & 0x3 if gimbal else data[offset + 2]
+    a, b, c = struct.unpack_from("<hhh", data, offset + 3)
+    return {"action_id": data[offset], "percent": data[offset + 1], "action_state": state,
+            "state": ACTION_STATE.get(state, "unknown"), "fields": (a, b, c)}
+
+
 def p_led(r, g, b, comp_mask=0x3F, led_mask=0xFF, ctrl_mode=0, effect_mode=0, loop=0,
           t1=100, t2=100):
     """0x3f/0x33 RM_SYSTEM_LED_SET — gen-B ProtoSetSystemLed (protocol.py:795-831)."""
@@ -144,8 +163,11 @@ def p_led(r, g, b, comp_mask=0x3F, led_mask=0xFF, ctrl_mode=0, effect_mode=0, lo
 
 
 def p_fire(times=1, kind=0):
-    """0x3f/0x51 RM_SHOOT_CMD — gen-B ProtoBlasterFire (protocol.py:872-893). kind 0 ball,
-    1 7 mm, 2 both."""
+    """0x3f/0x51 RM_SHOOT_CMD — gen-B ProtoBlasterFire (protocol.py:872-893).
+
+    kind: 0 = gel/water ball, 1 = IR — both SDK generations agree and neither has a third
+    value (`blaster.py:49-52`, `rm_ctrl.py:1278-1281`). The sim decodes `times = byte & 0xF`
+    and `type = byte >> 4` (`command_messages.hpp:1659-1660`)."""
     return bytes([kind << 4 | times])
 
 
@@ -194,9 +216,14 @@ def p_add_sub(node_id, msg_id, uids, freq=10, timestamp=0, stop_when_disconnect=
     return bytes(buf)
 
 
-def p_del_sub(node_id, msg_id):
-    """0x48/0x04 — gen-B ProtoDelSubMsg."""
-    return bytes([node_id, msg_id])
+def p_del_sub(node_id, msg_id, sub_mode=0):
+    """0x48/0x04 VBUS_DEL_MSG — gen-B ProtoDelMsg (protocol.py:1770-1793).
+
+    Trap: `sub_mode` comes FIRST here, whereas 0x48/0x03 starts with `node_id`. The sim
+    decodes the same order (`subscriber_messages.hpp:68-79`), so a 2-byte
+    `[node_id, msg_id]` payload is wrong on both.
+    """
+    return bytes([sub_mode, node_id, msg_id])
 
 
 def p_sn(kind=1):
@@ -388,7 +415,7 @@ def mb_addr(host):
 
 def main():
     ap = argparse.ArgumentParser(description="Raw DUML driver for the RoboMaster S1")
-    g = ap.add_mutually_exclusive_group(required=True)
+    g = ap.add_mutually_exclusive_group()
     g.add_argument("--robot", metavar="IP", help="robot address (192.168.2.1 in AP mode)")
     g.add_argument("--unix", action="store_true", help="on-device message bus instead of UDP")
     ap.add_argument("--sender", type=int, default=SCRIPT_SLOT, help="our host id (default 906)")
@@ -419,6 +446,8 @@ def main():
     p.add_argument("r", type=int); p.add_argument("g", type=int); p.add_argument("b", type=int)
     p.add_argument("--effect", type=int, default=0)
     p = sub.add_parser("fire"); p.add_argument("--times", type=int, default=1)
+    p.add_argument("--kind", type=int, choices=[0, 1], default=0,
+                   help="0 gel/water ball (default), 1 IR")
     p = sub.add_parser("subscribe")
     p.add_argument("subjects", nargs="?", default="velocity,position,attitude")
     p.add_argument("--hz", type=int, default=10)
@@ -429,7 +458,11 @@ def main():
     sub.add_parser("stop")
 
     a = ap.parse_args()
-    c = DumlClient(a.sender, a.robot, a.unix, a.timeout, a.dry_run, a.verbose)
+    if a.cmd != "frames" and not (a.robot or a.unix):
+        ap.error("--robot IP or --unix is required (only `frames` needs neither)")
+    # `frames` only builds and prints, so it never needs an address or a socket
+    dry = a.dry_run or a.cmd == "frames"
+    c = DumlClient(a.sender, a.robot, a.unix, a.timeout, dry, a.verbose)
 
     def need_handshake():
         if not a.unix and not a.dry_run:
@@ -471,7 +504,7 @@ def main():
     elif a.cmd == "led":
         c.request(0x3F, 0x33, p_led(a.r, a.g, a.b, effect_mode=a.effect))
     elif a.cmd == "fire":
-        c.request(0x3F, 0x51, p_fire(a.times))
+        c.request(0x3F, 0x51, p_fire(a.times, a.kind))
     elif a.cmd == "subscribe":
         uids = [UIDS[s.strip()] for s in a.subjects.split(",") if s.strip() in UIDS]
         c.request(0x48, 0x03, p_add_sub(c.node_id, 1, uids, a.hz))
@@ -484,9 +517,16 @@ def main():
             m = c.recv(a.secs)
             if m is None:
                 print("no traffic"); break
-            if (m["cmd_set"], m["cmd_id"]) == (0x48, 0x08):
-                d = bytes(bytearray(m["data"]))
+            key = (m["cmd_set"], m["cmd_id"])
+            d = bytes(bytearray(m["data"]))
+            if key == (0x48, 0x08):
                 print("push msg_id=%d sub_mode=%d payload=%s" % (d[1], d[0], d[2:].hex()))
+            elif key in ((0x3F, 0x2A), (0x3F, 0xB1)):
+                # action progress: plain frames, not vbus pushes (NOTES/13 §6)
+                p = unpack_action_push(d, gimbal=key == (0x3F, 0xB1))
+                print("action %d %s%% state=%d(%s) fields=%s" %
+                      (p["action_id"], p["percent"], p["action_state"], p["state"],
+                       p["fields"]))
     elif a.cmd == "drive":
         end = time.time() + a.secs
         while time.time() < end:
