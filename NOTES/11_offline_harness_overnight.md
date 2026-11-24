@@ -250,3 +250,35 @@ static (no decrypt routine), Route-A battery (20k WAES outputs, 0 hits), and thi
 OTP-ladder search (2304 pairs, all at baseline). Recovering a module body needs the
 MCU's own codebook (SWD/JTAG flash extraction — JTAG is fused off), which is out of
 scope. The S1-side crypto surface is otherwise fully mapped.
+
+## 9. Boot-body KPA, closed — `wbits=14` WAES test + block profile
+
+The overnight KPA grid used `wbits ∈ (15,-15,9,11,13,31)` and **never tried 14**.
+My post-run size sweep put `wbits=14, mem=9` (a 16 KB deflate window, zlib CMF
+`0x68`) at **−0.24%** of the stored KERN (`0x2f2717` vs `0x2f44a8`) — the closest
+compressor variant found, beating the overnight best (`wbits=13`, +1.03%). So I ran
+the one decisive experiment the grid missed: feed the `wbits=14` compressed stream's
+leading blocks through the `libdji_sec` WAES and compare to the stored body.
+
+- Emulator sanity first: `WAES(00·16)=cab13702…`, `WAES(ff·16)=057812b2…` — both
+  reproduce, so the oracle is live.
+- `wbits=14` (mem 9 and 8) and `wbits=-14`: **0/6 leading blocks match** the stored
+  body through the `libdji_sec` WAES.
+
+A second, independent signal confirms *why* the boot body resists the codebook
+attack that the module structure invites: the stored boot body has **193 423 aligned
+16-byte blocks, only 141 repeated values, max repeat ×5** — a near-random profile
+(birthday expectation for 3 MB is ~1 collision; 141 is a mild anomaly). That is the
+signature of **compress-then-encrypt**: the deflate stream is already entropy-coded,
+so ECB has almost no repeated blocks to exploit — unlike the module bodies (×276 for
+`0400`), whose uncompressed plaintext gives the codebook huge repeated-block leverage.
+
+**Net on the boot body**: the compressor is now pinned to deflate with a 16 KB window
+(`wbits=14`), but the KPA is **blocked by an unknown plaintext**, not by the cipher —
+the live RAM kernel (`0x74d438`) is not the on-disk pre-compression image, so no exact
+ct/pt pair can be generated, and the `libdji_sec` instance can be neither confirmed nor
+denied as the boot body's codebook from a KPA. Cracking the boot body would need the
+exact pre-compression kernel image (which is not stored on the device — only the
+compressed-then-encrypted form and the decompressed-in-RAM form are available). This is
+the same wall as the module body: the S1 holds only ciphertext and white-box encryptors,
+never the plaintext+key pair a KPA requires.

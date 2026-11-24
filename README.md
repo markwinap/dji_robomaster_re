@@ -1040,16 +1040,22 @@ the kernel + initrd, which are decrypted into RAM and unpacked into the live roo
 The stored `KERN` is smaller than the live kernel (`0x2f44a8` stored vs `0x74d438`
 live), so the pipeline is **compress-then-encrypt** (`stored = cipher(compress(kernel))`)
 and the RAM copy is not a block-aligned ct/pt pair. The compressor is **deflate with a
-16 KB window**: `zlib` at `wbits=14, memLevel=9` lands within **0.24%** of the stored size
-(`0x2f2717` vs `0x2f44a8`); the standard 32 KB window (`wbits=15`) undershoots by 1.6% and
-`wbits=13` overshoots by 1%. The residual gap is the live RAM kernel differing from the
-on-disk pre-compression plaintext (relocation / decompression-stub artifacts), so block-level
-KPA still finds no exact ct/pt pair (450-variant sweep, 0 matches). The WAES tables in
-`libdji_sec.so` **emulate and execute cleanly** (`tools/waes_emu.py`); the open question is
-whether the boot body uses this same instance. Full status in
-`NOTES/11_offline_harness_overnight.md`; extraction plan in `NOTES/10_waes_whitebox.md`.
-Earlier `dji_verify` runs produced entropy-8.0 output (no decryption); its body path
-is a verifier, not a decryptor (see step 3 above).
+16 KB window**: `zlib` at `wbits=14, memLevel=9` (zlib CMF `0x68`) lands within **0.24%**
+of the stored size (`0x2f2717` vs `0x2f44a8`); the standard 32 KB window (`wbits=15`)
+undershoots by 1.6% and `wbits=13` overshoots by 1%. The residual gap is the live RAM
+kernel differing from the on-disk pre-compression plaintext (relocation / decompression-stub
+artifacts), so block-level KPA finds no exact ct/pt pair. The decisive experiment — feed the
+`wbits=14` compressed leading blocks through the `libdji_sec` WAES — gives **0/6 block
+matches**, and the stored body's own block profile (**193 423 aligned blocks, only 141
+repeats, max ×5**) is near-random, the signature of compress-then-encrypt: the deflate
+stream is already entropy-coded, so unlike the module bodies (×276 repeats) there are almost
+no repeated blocks for a codebook attack to leverage. The boot-body KPA is therefore blocked
+by an *unknown plaintext* (the exact pre-compression kernel is never stored on-device), not
+by the cipher. The WAES tables in `libdji_sec.so` **emulate and execute cleanly**
+(`tools/waes_emu.py`); whether the boot body uses this same instance cannot be confirmed or
+denied from a KPA. Full status in `NOTES/11_offline_harness_overnight.md` §9; extraction
+plan in `NOTES/10_waes_whitebox.md`. Earlier `dji_verify` runs produced entropy-8.0 output
+(no decryption); its body path is a verifier, not a decryptor (see step 3 above).
 
 ### Tooling
 
