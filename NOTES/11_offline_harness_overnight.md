@@ -119,3 +119,55 @@ Look for:
 - `tools/waes_emu.py` + the `re_*.py` harness committed locally. **Push to `rm`
   pending**: the robot is not currently on adb and the `rmsh` LAN fallback uses
   the USB-gadget IP, so `git push rm main` fails until the S1 is reconnected.
+
+## 6. Morning results (overnight run, 2026-11-24)
+
+Job ran clean: all phases rc=0, container `Exited (0)`, total 2493 s.
+
+| phase | time | outcome |
+|---|---|---|
+| static | 0 s | full ELF recon of 12 binaries (see §2 + §7) |
+| kpa | 99 s | 450 deflate variants, **0** block0 matches |
+| waes | 2393 s | **20 000** white-box inputs, **0** body-key hits |
+
+**Route A falsified as expected**: 20 000 white-box outputs, none used as an
+AES-ECB key decrypts any module body to boring plaintext, and none equals a
+body's repeated block. The `libdji_sec` white-box is **not** the module body
+cipher — consistent with the MCU-decrypts-its-own model.
+
+**Boot compressor narrowed**: the kpa grid bracketed the stored size between
+wbits=13 (+32 KB) and wbits=15 (−57 KB). Adding **wbits=14 (16 KB window)**
+locally lands at **−0.24%** (`0x2f2717` vs target `0x2f44a8`) — the boot body is
+deflate with a **16 KB window**, not the standard 32 KB. The residual 7.5 KB gap
+is the live RAM kernel differing from the on-disk pre-compression plaintext
+(runtime relocation / decompression-stub artifacts), so block-level matching
+still fails.
+
+## 7. New lead: the key-unwrapping path (corrects §2's overstatement)
+
+§2 said "no decrypt path." That was true only for the *body cipher* (white-box
+encrypt). The recon's import/string scan found real **key-decrypt** functions:
+
+- **`libdji_sdr_sec.so`** (9 KB) — the strongest candidate:
+  `dji_sdr_module_key_create`, `dji_sdr_session_key_create`,
+  `dji_sdr_session_key_decrypt`; strings `"sdr_sec, module key gen:"`,
+  `"session_key_dec plain: %s"`, `"session_key_dec chiper:"`,
+  `"session_key_gen plain/chiper:"`, `"warnning! session-key rollback"`.
+  Imports `AES_encrypt`, `AES_set_encrypt_key`, `derive_sym_key`,
+  `param_set_key`, `lrand48`/`srand48` (standard AES + a nonce, not white-box).
+- **`dji_verify`** — `dji_image_decrypt_scram_key` (image scramble-key decrypt),
+  plus `"failed to set enc key"` / `"failed to set scramble key"`.
+- **`libdji_sec.so`** — standard `AES_decrypt`, `aes_cbc_decrypt`,
+  `AES_set_decrypt_key` alongside the white-box `WAES_encrypt_real`.
+
+So the model refines to: **body = white-box encrypt (not invertible S1-side),
+but module/session/image *keys* are unwrapped with standard AES** via
+`dji_sdr_module_key_create` / `dji_sdr_session_key_decrypt` /
+`dji_image_decrypt_scram_key`. Those are the right targets for a module body
+key: they likely unwrap a per-module key from the OTP ladder.
+
+**Next step (not yet run)**: emulate `libdji_sdr_sec.so`'s
+`dji_sdr_module_key_create` / `dji_sdr_session_key_decrypt`, linking the AES +
+`derive_sym_key` + `param_set_key` imports from `libdji_sec.so` (the same
+Unicorn harness, two `.so`s linked). If a created module key feeds the
+AES-ECB body oracle, that closes the module-key question.
