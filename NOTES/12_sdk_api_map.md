@@ -5,6 +5,12 @@ audio, sensors, arm/gripper/servo, serial, telemetry subscriptions) onto the **D
 cmdset/opcode** that actually goes on the wire, and records which of those commands the
 open-source simulator implements.
 
+This is the **reference** half of the pair. For the operational half — which socket to open,
+which frames to send in what order, the exact bytes for each step and the traps in a
+hand-rolled driver — see [`13_wire_driver_guide.md`](13_wire_driver_guide.md), whose payload
+builders in [`../tools/rm_move.py`](../tools/rm_move.py) are checked against the SDK's own
+packers by [`../tools/check_rm_payloads.py`](../tools/check_rm_payloads.py).
+
 This closes [`03_duml_protocol.md`](03_duml_protocol.md) open item **4** ("virtual bus
 telemetry schema … the uuid → signal map is not enumerated").
 
@@ -132,7 +138,8 @@ instead of by name.
 ## 2. Session lifecycle — what has to happen before anything works
 
 Ordering is taken from `rmsdk/src/robomaster/robot.py::Robot.initialize` (1288-1440) and
-the sim's handlers.
+the sim's handlers. For the exact frame bytes of each step, and the reasoning about which
+socket carries them, see [`13_wire_driver_guide.md`](13_wire_driver_guide.md) §4.
 
 | Step | DUML | Notes |
 |---|---|---|
@@ -249,7 +256,9 @@ Legend for the **sim** column:
 * **—** — no struct for that opcode anywhere in `rmsim/include`
 
 `gen-A` cells name the `rm_module.py` method that issues the opcode; `gen-B` cells name the
-public `robot.<module>.<method>` entry point.
+public `robot.<module>.<method>` entry point. For the byte-level payload tables and worked
+hex frames of the commands a driver actually sends, see
+[`13_wire_driver_guide.md`](13_wire_driver_guide.md) §5-§8.
 
 **Task mode and its push channel.** The action-style commands (`0x3f/0x25`, `0x3f/0xb0`,
 `0x3f/0xb2`, `0x3f/0xb3`, `0x3f/0xb5`, `0x3f/0xb7`) are sent twice by gen-A: once to start,
@@ -296,8 +305,13 @@ Sign and scale conventions worth recording:
   are `float` m/s limited to `±3.5`.
 * **`0x3f/0x25` is a position hold**, not a velocity command: `pos_x`/`pos_y` are `int16` in
   **cm** (`CHASSIS_POS_[XY]_SET_CHECKER`, `scale=100`, `±5.0 m`), `pos_z` is the yaw target in
-  **0.1°** (`scale=10`, `±1800`), `vel_xy_max` is m/s and `agl_omg_max` is °/s. The sim notes
-  `action_ctrl`, `ctrl_mode` and `axis_mode` are all constant `0` from the Python client.
+  **0.1°** (`scale=10`, `±1800`), and the two speed caps are **affine-encoded, not raw units**:
+  `vel_xy_max` (u8) is `int(160 * spd_xy - 70)` for `spd_xy` clamped to `[0.5, 2]` m/s
+  (`chassis.py:59`; the sim decodes `(raw + 70) / 160`, `command_messages.hpp:397`) and
+  `agl_omg_max` (int16) is `int(spd_z * 10)` for `spd_z` clamped to `[10, 540]` °/s
+  (`chassis.py:67`; the sim decodes `raw / 10`, `:399`). `action_ctrl`, `ctrl_mode` and
+  `axis_mode` are all constant `0` from the Python client. Byte-level worked example:
+  [`13_wire_driver_guide.md`](13_wire_driver_guide.md) §5.3.
 * `0x3f/0x20` is the opcode already identified in `README.md` as the actuation path that
   requires SDK mode.
 
@@ -723,11 +737,28 @@ Ports (VERIFIED in `rmsim/src/robomaster.cpp:35-36`, `src/discovery.cpp:25-26`,
 | 39393 | UDP | discovery sender's bind port |
 | 40927 | UDP broadcast | SN advertisement, consumed by `scan_robot_ip(sn=…)` |
 | 45678 | UDP broadcast | encrypted `STAConnInfo` blob, consumed by `ConnectionHelper.wait_for_connection` |
-| 40921 | TCP (or UDP) | H.264 video stream, pointed at the command sender's address |
+| 40921 | TCP by default | H.264 video stream, pointed at the command sender's address. `create_video_streamer(..., bool udp = false)` (`include/streamer.hpp:19-22`, `src/streamer.cpp:37-42`) and `udp_video_stream = false` (`include/robomaster.hpp:21`), so the default is a TCP acceptor. In UDP mode the streamer binds **local 11111** and sends *to* `client:40921` (`src/streamer.cpp:8`, `:113-118`, `:128-130`) — the client must listen, not connect. |
 | 40922 | TCP | audio — **the SDK expects it, the sim never opens it** |
 
 Behaviour worth remembering when using the sim as a test bed:
 
+* **The command channel is UDP-only.** `Server` holds a `boost::asio::ip::udp::socket`
+  (`include/server.hpp:70`, constructed UDP at `src/server.cpp:16-21`) and both `Commands`
+  (20020) and `Connection` (30030) derive from it (`include/command.hpp:23`,
+  `include/connection.hpp:10`). `proto_type='tcp'` can therefore never attach to the sim, so
+  a client that passes here has never exercised gen-B's TCP branch (`conn.py:153-168`).
+* **The sim never checks the payload CRC.** `decode_request` verifies SOF and the header
+  crc8 over bytes 0-2 only (`src/protocol.cpp:133-161`); crc16 is computed on encode but not
+  validated on decode. A frame with a garbage crc16 still actuates the simulated robot, so
+  the sim cannot be used to test a CRC implementation.
+* **`connected` becomes true only via `0x48/0x01`.** `SubscribeAddNode::answer`
+  (`include/command_messages.hpp:682-685`) calls `Commands::add_subscriber_node`
+  (`src/command.cpp:113-135`), which clears publishers, calls `update_client_endpoint()`
+  (`include/server.hpp:43-45`, copies the current sender endpoint into `client_endpoint_`)
+  and sets `connected = true`. Every push is sent to that pinned endpoint, so a client that
+  changes its source port between the subscription and the pushes stops seeing telemetry.
+  `MAX_HEARTBEAT_DELAY = 3.0` (`src/command.cpp:18`, checked at `:194`) then `unconnect()`s a
+  silent client.
 * **Frame convention flips.** The sim's internal model is ROS-style (CCW positive); the
   DUML subjects are CW-positive. `command_subjects.hpp:34-45` implements
   `Twist2D → {x, -y, 0}`, `Pose2D → {x, -y, 0}`, `Attitude → {-yaw, -pitch, roll}` (degrees
@@ -872,6 +903,27 @@ Behaviour worth remembering when using the sim as a test bed:
     `retcode`-at-0 convention correctly (`VisionDetectStatus` `:970-973`, `GetVersionRM`
     `:67-72` where `aa` doubles as the retcode, the angle getter `:1207-1211`), so this is an
     isolated bug — but it is exactly the kind of thing a fake-robot implementation would copy.
+18. **`VIDEO_STREAMER_ALLOW_TCP` is a dead macro.** Defined as `false` at
+    `rmsim/src/streamer.cpp:9` and never referenced anywhere else in the repo, so it gates
+    nothing — the TCP/UDP choice is made solely by the `udp` argument of
+    `create_video_streamer` (`src/streamer.cpp:37-42`). Reading it as "the sim disables TCP
+    video" is a misreading.
+19. **The sim's action-cancel branch replies with an uninitialised byte.**
+    `PositionMove::answer` (`include/command_messages.hpp:408-428`) sets `response.accept`
+    only in the `action_ctrl == 0` branch; the cancel branch logs "Cancel action not
+    implemented yet" and returns `true`, so `Response::encode`'s `{0, accept}` emits an
+    indeterminate second byte. A driver must not read meaning into the `accept` byte of a
+    cancel reply.
+20. **gen-B discovery mutates a config global, so port choice is order-dependent.**
+    `scan_robot_ip`'s no-SN branch (`conn.py:98`) and `ConnectionHelper.wait_for_connection`
+    (`conn.py:448`) both execute `config.ROBOT_BROADCAST_PORT = 45678`, permanently changing
+    the module-level default that was `40927` (`config.py:152`). Anything that binds that
+    constant afterwards — `scan_robot_ip`'s SN branch at `conn.py:84`, `scan_robot_ip_list`
+    at `conn.py:120` — listens on 45678 instead. The comment says "for compatibility with
+    previous versions". The sim does send the SN on 40927 and the encrypted `STAConnInfo` on
+    45678 (`rmsim/src/discovery.cpp:25-26`, and its `:16-24` comment describes exactly this
+    client-side split), so the behaviour is real — but a driver that calls the two functions
+    in the wrong order silently listens on the wrong port.
 
 ---
 

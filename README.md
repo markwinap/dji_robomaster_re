@@ -425,6 +425,13 @@ Behavioral findings:
 - The mobile app/Studio reaches the robot through the wireless link (hdvt), not the
   TCP 89xx ports (those are blackbox log streams, see *Listening ports*).
 
+The full API → opcode map is [`NOTES/12_sdk_api_map.md`](NOTES/12_sdk_api_map.md) and the
+byte-level how-to for driving the robot over either transport — endpoints, handshake frames,
+payload layouts, telemetry subscribe, and the traps in a hand-rolled driver — is
+[`NOTES/13_wire_driver_guide.md`](NOTES/13_wire_driver_guide.md). Its frames are produced by
+`tools/rm_move.py` and checked against DJI's own packers by `tools/check_rm_payloads.py`;
+the network handshake itself is still **INFERENCE** (never observed on the wire).
+
 ### Tools
 
 | File | What |
@@ -433,6 +440,8 @@ Behavioral findings:
 | `tools/duml_crc_tables.py` | CRC8 (poly 0x8c refl, init 0x77) + CRC16 (0x8408 refl, init 0x3692) tables |
 | `tools/duml_probe.py` | raw-socket client: bind `@/duss/mb/0x906`, send GET_TANK_WORK_MODE to `0x900`, print ACK |
 | `tools/duml_sdk_test.py` | imports the real SDK `event_client` and proves byte-identical packing + `send_sync` results |
+| `tools/rm_move.py` | **raw-socket driver for both transports**: `--robot IP` (UDP 30030 handshake → 20020 commands) or `--unix` (on-device mb); subcommands `handshake`/`enable`/`move`/`wheels`/`pos`/`gimbal`/`led`/`fire`/`subscribe`/`drive`/`stop`/`frames`, plus `--dry-run` that prints frames without sending |
+| `tools/check_rm_payloads.py` | conformance test: compares every `rm_move.py` payload builder against the DJI SDK's own `pack_req()` — 19 checks, 0 failures against `dji-sdk/RoboMaster-SDK` master (`--sdk <path>/src`) |
 | `tools/sec/dji_mb_ctrl` | **DJI's own DUML sender** (on-device): route table + sync request/reply |
 | `tools/sec/dji_mb_parser` | **DJI's own blackbox-log analyzer** (on-device): per-host msg/Hz/BW stats |
 
