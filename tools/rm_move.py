@@ -66,6 +66,15 @@ UIDS = {
     "pinboard": 0x00020009EEBB9FFC,
 }
 
+# The sim only registers 15 of these 18 uuids (`rmsim/src/command.cpp:92-107`); the other three
+# appear only in the comment block at `rmsim/include/command_subjects.hpp:14-31`, so subscribing
+# to them logs "Unknown subject uid" and pushes nothing (`rmsim/src/command.cpp:161-170`).
+SIM_SUBJECTS = {
+    "velocity", "position", "attitude", "imu", "esc", "battery", "chassis_mode", "sbus",
+    "servo", "arm", "gripper", "gimbal_pos", "tof", "pinboard", "sa_status",
+}
+DEAD_SUBJECTS = {"gimbal_base", "stick", "move_mode"}
+
 
 # ------------------------------------------------------------------------ payload builders
 # Each mirrors one SDK pack_req(); the class and file:line is cited so a change upstream
@@ -149,6 +158,181 @@ def unpack_action_push(data, gimbal=False, offset=0):
             "state": ACTION_STATE.get(state, "unknown"), "fields": (a, b, c)}
 
 
+# ------------------------------------------------------- vbus subject payloads (0x48/0x08 body)
+# Each unpacker mirrors the gen-B subject's decode() and returns the raw wire values: the SDK's
+# UnitChecker scaling/clamping is deliberately left out, because it is the SDK's own policy and
+# in two cases (position z, velocity z) it disagrees with what the sim actually writes. The sim's
+# encoder is cited next to each one; where the two disagree the note says so.
+
+def unpack_velocity(d, o=0):
+    """Velocity — gen-B chassis.py:206 `<ffffff`, sim command_subjects.hpp:58-67 (24 B).
+    g* = world frame at power-on, b* = body frame now. gen-B clamps these to +-3.5 m/s and
+    rounds vgz to whole deg/s (chassis.py:207-212), so read the wire, not the SDK."""
+    return dict(zip(("vgx", "vgy", "vgz", "vbx", "vby", "vbz"), struct.unpack_from("<ffffff", d, o)))
+
+
+def unpack_position(d, o=0):
+    """Position — gen-B chassis.py:118 `<fff`, sim :89-97 (12 B). x/y metres, but the third
+    float is yaw and the units disagree: the sim writes radians (`position_z = pose_odom.theta`,
+    :101) while gen-B divides it by 10 (CHASSIS_POS_Z_SUB_CHECKER scale 10, chassis.py:129),
+    i.e. it expects 0.1 deg. Treat it as radians off the wire."""
+    x, y, z = struct.unpack_from("<fff", d, o)
+    return {"x": x, "y": y, "yaw": z}
+
+
+def unpack_attitude(d, o=0):
+    """AttiInfo — gen-B chassis.py:138 `<fff`, sim :112-118 (12 B). yaw/pitch/roll in degrees."""
+    y, p, r = struct.unpack_from("<fff", d, o)
+    return {"yaw": y, "pitch": p, "roll": r}
+
+
+def unpack_imu(d, o=0):
+    """Imu — gen-B chassis.py:260 `<ffffff`, sim :226-235 (24 B). The sim divides acceleration by
+    9.81 (`acc()`, :220) so acc is in g, and writes gyro in rad/s despite the `[deg/s]` comment at
+    :223 (`// CHANGED: now in radians`, :242)."""
+    return dict(zip(("acc_x", "acc_y", "acc_z", "gyro_x", "gyro_y", "gyro_z"),
+                    struct.unpack_from("<ffffff", d, o)))
+
+
+def unpack_esc(d, o=0):
+    """Esc — gen-B chassis.py:237 `<hhhhhhhhIIIIBBBB`, sim :174-190 (36 B). Four int16 rpm, four
+    int16 angle (0..32767 ~ 0..2pi), four u32 timestamp (600 units ~ 1 s), four u8 state. Order is
+    RF, LF, LR, RR and the sim negates LF/LR (:199-201), the same double negation as 0x3f/0x20."""
+    v = struct.unpack_from("<8h4I4B", d, o)
+    return {"speed": v[0:4], "angle": v[4:8], "timestamp": v[8:12], "state": v[12:16]}
+
+
+def unpack_battery(d, o=0):
+    """Battery — gen-B battery.py:82 `<HhiBB`, sim :321-329 (10 B). The 10th byte is a constant 1
+    in the sim (`buffer[9] = 1`); gen-B calls it `recv` and ignores it. The sim's values are
+    hard-coded dummy telemetry (adc 10987, temp 321, current -1234, percent 88, :333-336)."""
+    adc, temp, cur, pct, recv = struct.unpack_from("<HhiBB", d, o)
+    return {"adc_value": adc, "temperature": temp, "current": cur, "percent": pct, "recv": recv}
+
+
+def unpack_chassis_mode(d, o=0):
+    """ChassisMode — gen-B chassis.py:160 `<BB`, sim :136 (2 B). The sim keeps mis_cur_type at 0
+    and puts Robot::Mode in sdk_cur_type, whose own comment says "8 when stopped, 5 when moving"
+    (:132-133)."""
+    mis, sdk = struct.unpack_from("<BB", d, o)
+    return {"mis_cur_type": mis, "sdk_cur_type": sdk}
+
+
+def unpack_sbus(d, o=0):
+    """Sbus — gen-B chassis.py:183 `<B` + 16×int16, sim :300-305 (33 B). The sim only ever sets
+    connect_status = 0 and never touches its `subs_channel` array, so those 32 bytes are
+    uninitialised memory (:295-310)."""
+    v = struct.unpack_from("<B16h", d, o)
+    return {"connect_status": v[0], "channels": list(v[1:])}
+
+
+def unpack_servo(d, o=0):
+    """Servo — gen-B servo.py:49 `<Bhhhhhhhh`, sim :381-390 (17 B). byte0 bit i = servo i valid,
+    then 4×u16 speed, then 4×u16 angle. gen-B reads the 16-bit fields signed, the sim writes them
+    unsigned; the sim only drives servos 0-1 (:393-400)."""
+    v = struct.unpack_from("<B8h", d, o)
+    return {"valid": [(v[0] >> i) & 1 for i in range(4)], "speed": v[1:5], "angle": v[5:9],
+            "flags": v[0]}
+
+
+def unpack_arm(d, o=0):
+    """Arm — gen-B robotic_arm.py:33 `struct.unpack('<II', buf[1:])`, sim :355-360 (9 B). Byte 0 is
+    skipped by both sides: the sim allocates 9 bytes and writes at offsets 1 and 5, leaving byte 0
+    zero. mm (1000 * metres)."""
+    x, y = struct.unpack_from("<II", d, o + 1)
+    return {"pos_x": x, "pos_y": y}
+
+
+def unpack_gripper(d, o=0):
+    """Gripper — gen-B gripper.py:49 `buf[0]`, sim :345 (1 B). 0 normal, 1 opened, 2 closed
+    (gen-B's own mapping, gripper.py:36-45)."""
+    return {"status": d[o]}
+
+
+def unpack_gimbal_pos(d, o=0):
+    """GimbalPos — gen-B gimbal.py:154 `<hhhhB`, sim :460-468 (9 B). All four angles are 0.1 deg
+    (the sim writes `-round(rad2deg(10 * attitude))`, :472-476); byte 8 packs
+    `(return_center << 2) | option_mode`."""
+    yg, pg, y, p, res = struct.unpack_from("<4hB", d, o)
+    return {"yaw_ground_angle": yg, "pitch_ground_angle": pg, "yaw_angle": y, "pitch_angle": p,
+            "option_mode": res & 0x2, "return_center": (res >> 2) & 1}
+
+
+def unpack_tof(d, o=0):
+    """ToF — gen-B sensor.py:44-49, sim :416-428. Four records of
+    `u8 cmd_id, u8 direct, u8 flag, then the u16 distance BIG-endian` (20 B used). The big-endian
+    pair is the only such field in the whole protocol and both sides do it the same way
+    (`buf[i*5+3]*256 + buf[i*5+4]` vs `(distance >> 8) & 0xFF`). The sim's payload is 21 bytes:
+    `NUMBER_OF_TOF * 5 + 1` with the extra byte never written."""
+    out = []
+    for i in range(4):
+        b = o + i * 5
+        out.append({"cmd_id": d[b], "direct": d[b + 1], "flag": d[b + 2],
+                    "distance": d[b + 3] * 256 + d[b + 4]})
+    return {"tof": out}
+
+
+def unpack_pinboard(d, o=0):
+    """Pinboard / SensorAdapter — gen-B sensor.py:69-74, sim :483-498 (36 B). Six records of
+    `u8 io0, u8 io1, le16 ad0, le16 ad1`, read unsigned like gen-B does
+    (`buf[i*6+2] + buf[i*6+3]*256`) even though the sim writes them with `write<int16_t>`. The sim
+    warns "AdapterSubject has dummy values" and writes io 0 and adc 548 for all twelve ports."""
+    out = []
+    for i in range(6):
+        v = struct.unpack_from("<BBHH", d, o + i * 6)
+        out.append((v[0], v[1], v[2], v[3]))
+    return {"io_value": [x for i in range(6) for x in out[i][0:2]],
+            "ad_value": [x for i in range(6) for x in out[i][2:4]]}
+
+
+def unpack_sa_status(d, o=0):
+    """SaStatus — gen-B chassis.py:270-280, sim :269-274 (2 B). Bit flags: byte0 static, up_hill,
+    down_hill, on_slope, is_pick_up, slip, impact_x, impact_y; byte1 impact_z, roll_over,
+    hill_static. gen-B reads the same bits in the same order."""
+    names = ("static_flag", "up_hill", "down_hill", "on_slope", "is_pick_up", "slip_flag",
+             "impact_x", "impact_y", "impact_z", "roll_over", "hill_static")
+    bits = [(d[o] >> i) & 1 for i in range(8)] + [(d[o + 1] >> i) & 1 for i in range(3)]
+    return dict(zip(names, bits))
+
+
+SUBJECT_UNPACKERS = {
+    "velocity": unpack_velocity,
+    "position": unpack_position,
+    "attitude": unpack_attitude,
+    "imu": unpack_imu,
+    "esc": unpack_esc,
+    "battery": unpack_battery,
+    "chassis_mode": unpack_chassis_mode,
+    "sbus": unpack_sbus,
+    "servo": unpack_servo,
+    "arm": unpack_arm,
+    "gripper": unpack_gripper,
+    "gimbal_pos": unpack_gimbal_pos,
+    "tof": unpack_tof,
+    "pinboard": unpack_pinboard,
+    "sa_status": unpack_sa_status,
+}
+
+# Payload length the sim's encode() produces, used to sanity-check a push before unpacking.
+SUBJECT_LEN = {"velocity": 24, "position": 12, "attitude": 12, "imu": 24, "esc": 36,
+               "battery": 10, "chassis_mode": 2, "sbus": 33, "servo": 17, "arm": 9,
+               "gripper": 1, "gimbal_pos": 9, "tof": 21, "pinboard": 36, "sa_status": 2}
+
+
+def unpack_subject(name, data, offset=0):
+    """Decode the subject body of a 0x48/0x08 push. `name` is a key of UIDS."""
+    fn = SUBJECT_UNPACKERS.get(name)
+    if fn is None:
+        return None
+    return fn(data, offset)
+
+
+def fmt_fields(fields):
+    """One-line rendering of an unpacked payload, for `watch`."""
+    return " ".join("%s=%s" % (k, "%g" % v if isinstance(v, float) else v)
+                    for k, v in fields.items() if k != "valid")
+
+
 def p_led(r, g, b, comp_mask=0x3F, led_mask=0xFF, ctrl_mode=0, effect_mode=0, loop=0,
           t1=100, t2=100):
     """0x3f/0x33 RM_SYSTEM_LED_SET — gen-B ProtoSetSystemLed (protocol.py:795-831)."""
@@ -203,7 +387,15 @@ def p_reset_node(node_id):
 
 def p_add_sub(node_id, msg_id, uids, freq=10, timestamp=0, stop_when_disconnect=0,
               sub_mode=0):
-    """0x48/0x03 VBUS_ADD_MSG — gen-B ProtoAddSubMsg (protocol.py:1795-1840)."""
+    """0x48/0x03 VBUS_ADD_MSG — gen-B ProtoAddSubMsg (protocol.py:1795-1840).
+
+    Trap: the wire format carries a uid *count* and list, but nobody honours more than one. gen-B
+    always sends `sub_data_num = 1` with a fresh msg_id per subject (dds.py:274-278), and the sim
+    loops the list calling create_publisher once per uid under the *same* key
+    `msg_id + 256*node_id` (command.cpp:24-28, :161-170, utils.hpp:386) and then `emplace`s, which
+    cannot replace an existing key — so only the first uid ever publishes and the reply still says
+    retcode 0. Send one 0x48/0x03 per subject with a distinct msg_id.
+    """
     buf = bytearray(7 + 8 * len(uids))
     buf[0] = node_id
     buf[1] = msg_id
@@ -379,10 +571,34 @@ class DumlClient(object):
         emit(0x3F, 0xB0, p_gimbal(-10.0, 45.0, 120))
         emit(0x3F, 0x33, p_led(255, 0, 128))
         emit(0x3F, 0x51, p_fire(3))
-        emit(0x48, 0x03, p_add_sub(self.node_id, 1,
-                                   [UIDS["velocity"], UIDS["position"], UIDS["attitude"]], 10))
+        # one 0x48/0x03 per subject, distinct msg_id: the sim cannot handle a multi-uid request
+        for mid, name in ((1, "velocity"), (2, "position"), (3, "attitude")):
+            emit(0x48, 0x03, p_add_sub(self.node_id, mid, [UIDS[name]], 10))
         print("\n".join(out))
         return out
+
+    def subscribe(self, names, hz=10, first_msg_id=1):
+        """Send one 0x48/0x03 per subject and return {msg_id: name} for push routing.
+
+        The per-subject msg_id is not cosmetic: the sim keys publishers by
+        `msg_id + 256*node_id` and `emplace`s, so reusing a msg_id silently drops every subject
+        after the first (`command.cpp:161-170`)."""
+        mapping = {}
+        if hz <= 0:
+            print("!! sub_freq is a divisor on both sides (topic.cpp:12 `1.0f/request.sub_freq`), "
+                  "so %d means no pushes at all; gen-B uses 1/5/10/20/50" % hz)
+        for i, name in enumerate(names):
+            if name not in UIDS:
+                print("!! unknown subject %r (known: %s)" % (name, " ".join(sorted(UIDS))))
+                continue
+            if name in DEAD_SUBJECTS:
+                print("   (%s: uuid is known but neither SDK decodes it and the sim has no "
+                      "struct, so the push never arrives)" % name)
+                continue
+            mid = first_msg_id + i
+            self.request(0x48, 0x03, p_add_sub(self.node_id, mid, [UIDS[name]], hz))
+            mapping[mid] = name
+        return mapping
 
     def start_heartbeat(self, period=1.0):
         """0x3f/0xd5 forever. The sim drops a silent client after 3.0 s (command.cpp:18)."""
@@ -449,9 +665,13 @@ def main():
     p.add_argument("--kind", type=int, choices=[0, 1], default=0,
                    help="0 gel/water ball (default), 1 IR")
     p = sub.add_parser("subscribe")
-    p.add_argument("subjects", nargs="?", default="velocity,position,attitude")
+    p.add_argument("subjects", nargs="?", default="velocity,position,attitude",
+                   help="comma-separated: " + ",".join(sorted(UIDS)))
     p.add_argument("--hz", type=int, default=10)
-    p = sub.add_parser("watch"); p.add_argument("secs", type=float, default=5.0)
+    p = sub.add_parser("watch")
+    p.add_argument("secs", type=float, default=5.0)
+    p.add_argument("--subjects", default="velocity,position,attitude,imu,battery")
+    p.add_argument("--hz", type=int, default=10)
     p = sub.add_parser("drive")
     p.add_argument("x", type=float); p.add_argument("y", type=float); p.add_argument("z", type=float)
     p.add_argument("--secs", type=float, default=2.0)
@@ -506,12 +726,13 @@ def main():
     elif a.cmd == "fire":
         c.request(0x3F, 0x51, p_fire(a.times, a.kind))
     elif a.cmd == "subscribe":
-        uids = [UIDS[s.strip()] for s in a.subjects.split(",") if s.strip() in UIDS]
-        c.request(0x48, 0x03, p_add_sub(c.node_id, 1, uids, a.hz))
-        print("subscribed %d subjects @ %d Hz" % (len(uids), a.hz))
+        names = [s.strip() for s in a.subjects.split(",") if s.strip()]
+        got = c.subscribe(names, a.hz)
+        print("subscribed %d subjects @ %d Hz: %s"
+              % (len(got), a.hz, ", ".join("%d=%s" % kv for kv in sorted(got.items()))))
     elif a.cmd == "watch":
-        uids = [UIDS[s.strip()] for s in "velocity,position,attitude".split(",")]
-        c.request(0x48, 0x03, p_add_sub(c.node_id, 1, uids, 10))
+        names = [s.strip() for s in a.subjects.split(",") if s.strip()]
+        got = c.subscribe(names, a.hz)
         end = time.time() + a.secs
         while time.time() < end:
             m = c.recv(a.secs)
@@ -520,7 +741,13 @@ def main():
             key = (m["cmd_set"], m["cmd_id"])
             d = bytes(bytearray(m["data"]))
             if key == (0x48, 0x08):
-                print("push msg_id=%d sub_mode=%d payload=%s" % (d[1], d[0], d[2:].hex()))
+                name = got.get(d[1])
+                body = d[2:]
+                if name and len(body) >= SUBJECT_LEN.get(name, 0) - 1:
+                    print("push %-12s msg_id=%d %s"
+                          % (name, d[1], fmt_fields(unpack_subject(name, body))))
+                else:
+                    print("push msg_id=%d sub_mode=%d payload=%s" % (d[1], d[0], body.hex()))
             elif key in ((0x3F, 0x2A), (0x3F, 0xB1)):
                 # action progress: plain frames, not vbus pushes (NOTES/13 §6)
                 p = unpack_action_push(d, gimbal=key == (0x3F, 0xB1))

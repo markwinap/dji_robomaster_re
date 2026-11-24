@@ -519,7 +519,7 @@ in gen-B (§8 item 3 there).
 
 ```
 0  u8    node_id        our packid
-1  u8    msg_id         our handle for this subscription (1 in rm_move.py)
+1  u8    msg_id         our handle for this subscription (gen-B: 20..255)
 2  u8    flags          bit0 timestamp, bit1 stop_when_disconnect
 3  u8    sub_mode       0 = periodic
 4  u8    sub_data_num   N
@@ -527,29 +527,57 @@ in gen-B (§8 item 3 there).
    u16   sub_freq       Hz: 1 / 5 / 10 (gen-B also allows 20/50)
 ```
 
+**One subject per request, and a fresh `msg_id` for each.** The wire format carries a count and a
+list, but nothing on either side honours `N > 1`:
+
+- gen-B always packs `sub_data_num = 1` and takes `get_next_subject_id()` per subject
+  (`dds.py:271-278`), counting from 20 and wrapping at 255 (`dds.py:28-29`, `:157-162`). It then
+  routes incoming pushes by comparing `msg_id` with the subject's id (`dds.py:201-206`), so
+  `msg_id` *is* the client-side demultiplexer.
+- The sim loops the list and calls `create_publisher(uid, request)` once per uid
+  (`command.cpp:22-28`), but the publisher map is keyed `key_from(node_id, msg_id)` =
+  `msg_id + 256*node_id` (`utils.hpp:386`) and filled with `emplace`, which never replaces an
+  existing key (`command.cpp:169`). The second and later subjects are constructed and dropped,
+  and the next line, `publishers[key]->start()` (`:170`), only restarts the topic that won the
+  race, resetting its deadline. The reply still carries `retcode 0`, so the loss is silent.
+
+Three subjects therefore cost three requests, `msg_id` 1, 2, 3:
+
 ```
-552c0436c9091b27404803c9010000039c00a44909000200ceceb7ee090002000663986b090002000a0032c8
-   velocity + position + attitude @ 10 Hz
+48/03 10011 551c041bc9091b27404803c9010000019c00a449090002000a00cb65   velocity @ 10 Hz
+48/03 10012 551c041bc9091c27404803c902000001ceceb7ee090002000a005d3b   position @ 10 Hz
+48/03 10013 551c041bc9091d27404803c9030000010663986b090002000a00854f   attitude @ 10 Hz
 ```
+
+(`python3 tools/rm_move.py frames`.) The multi-uid packing is still byte-correct —
+`tools/check_rm_payloads.py` pins both the 1-uid and the 3-uid form against
+`ProtoAddSubMsg.pack_req` — it simply does not work at either end.
 
 Reply: `u8 retcode`, `u8 pub_node_id`, `u8 ack_sub_mode`, `u8 ack_msg_id`, `u32 ack_err_uid`
 (`protocol.py:1826-1840`). The sim answers the same 8 bytes, `{0, pub_node_id, 0,0,0,0,0,0}`
-(`subscriber_messages.hpp:59-61`), so the length is agreed on both sides.
+(`subscriber_messages.hpp:59-61`), so the length is agreed on both sides. The sim never sets a
+non-zero `retcode` in that reply, so a clean ACK proves only that the frame parsed.
 
 The uuid table is identical in gen-B (`dds.py:61-80`) and the sim
-(`include/command_subjects.hpp`) — **VERIFIED** by cross-check. The useful ones:
+(`include/command_subjects.hpp:14-31`) — **VERIFIED** by cross-check:
 
 | subject | uuid | subject | uuid |
 |---|---|---|---|
-| Velocity | `0x0002000949a4009c` | GimbalBase | `0x00020009f5882874` |
+| Velocity | `0x0002000949a4009c` | GimbalBase † | `0x00020009f5882874` |
 | Position | `0x00020009eeb7cece` | GimbalPos | `0x00020009f79b3c97` |
-| AttiInfo | `0x000200096b986306` | Stick | `0x0002000955e9a0fa` |
-| Imu | `0x00020009a7985b8d` | MoveMode | `0x00020009784c7bfd` |
+| AttiInfo | `0x000200096b986306` | Stick † | `0x0002000955e9a0fa` |
+| Imu | `0x00020009a7985b8d` | MoveMode † | `0x00020009784c7bfd` |
 | Battery | `0x000200096862229f` | Tof | `0x0002000986e4c05a` |
 | Esc | `0x00020009c14cb7c5` | SaStatus | `0x000200094a2c6d55` |
 | ChassisMode | `0x000200094fcb1146` | Sbus | `0x0002000988223568` |
 | Servo | `0x000200095f0059e7` | Pinboard | `0x00020009eebb9ffc` |
 | Arm | `0x0002000926abd64d` | Gripper | `0x00020009124d156a` |
+
+† uuid only. gen-B lists all 18 uuids (`dds.py:61-80`) but ships 15 subject classes, and the sim
+registers 15 structs (`command.cpp:92-106`): GimbalBase, Stick and MoveMode exist nowhere except
+the uuid comment (`command_subjects.hpp:15`, `:28`, `:29`). The request is accepted, then
+`create_publisher` bails out with `Unknown subject uid` (`command.cpp:163-165`) and no push ever
+arrives.
 
 ### 8.2 Read the pushes — `0x48/0x08` `PUSH_PERIOD_MSG`
 
@@ -557,21 +585,60 @@ Pushes arrive unsolicited, `attri 0x00`, `is_ack = 0`, `need_ack = 0`
 (`rmsim/include/subscriber_messages.hpp:93-115`). Payload:
 
 ```
-0  u8  sub_mode
-1  u8  msg_id        the handle from our 0x48/0x03
+0  u8  sub_mode        echoed from our 0x48/0x03
+1  u8  msg_id          echoed from our 0x48/0x03, the only field that names the subject
 2…    subject data
 ```
 
-Subject bodies (sim `encode()` vs gen-B `decode()`, both little-endian floats):
+Two consequences of "echoed from the request". The sim builds the push from the stored
+`AddSubMsg::Request` (`subscriber_messages.hpp:97-101`) and the base `ResponseT(request)` also
+copies the request's `seq_id` (`rmsim/include/protocol.hpp:36-42`), so **every push of one
+subscription carries the same sequence number**: never de-duplicate on it. And because `msg_id` is
+the only subject identifier on the wire, gen-B dispatches on exactly that (`dds.py:201-206`), so a
+reused `msg_id` is unrecoverable ambiguity rather than a cosmetic clash.
 
-| subject | payload |
-|---|---|
-| Velocity | `float ×6` — `vgx vgy vgz` (world frame) then `vbx vby vbz` (body frame) |
-| Position | `float ×3` — x m, y m, yaw (rad in the sim; gen-B applies `CHASSIS_POS_Z_SUB_CHECKER` scale 10) |
-| AttiInfo | `float ×3` — yaw, pitch, roll in **degrees** |
+Cadence, from the sim (`rmsim/src/topic.cpp`): `start()` sets `deadline = 0.0f` (`:20-26`), so the
+first push lands on the next `do_step` rather than one period later; `do_step` then runs
+`while (deadline <= 0) { deadline += 1.0f/request.sub_freq; publish(); }` (`:5-16`), which emits a
+burst to catch up after any stall. `sub_freq` is a divisor on both sides, so `0` means "never
+publish", not "default": gen-B uses 1/5/10/20/50 and defaults to 10 (`dds.py:274`,
+`protocol.py:2305`).
 
-`Topic::publish()` re-sends at `sub_freq` until the subscription is dropped
-(`rmsim/src/topic.cpp:29-36`).
+Subject bodies: the sim's `encode()` (every bare citation below is
+`rmsim/include/command_subjects.hpp`) and gen-B's `decode()` agree on all fifteen layouts, which
+makes this table **VERIFIED** by cross-check; `tools/check_rm_payloads.py` decodes one buffer per
+subject with both sides. Sizes are the payload after the 2-byte header.
+
+| subject | B | wire layout, little-endian unless noted | what the numbers mean |
+|---|---|---|---|
+| Velocity | 24 | `f×6` vgx vgy vgz vbx vby vbz | m/s, then deg/s. The sim negates both y terms and hard-writes the two angular terms to 0 (`:33-34`, `:69-79`); gen-B clamps x/y to ±3.5 and rounds the z terms to whole deg/s inside `decode()` (`chassis.py:205-212`) |
+| Position | 12 | `f×3` x y yaw | x, y in metres. gen-B expects yaw in 0.1° (`CHASSIS_POS_Z_SUB_CHECKER` scale 10, `chassis.py:112-114`, `util.py:130`) but applies that only in `data_info`, not in `decode()`; the sim writes a constant 0.0, because `from_robot(Pose2D)` forces the angular term to zero (`:36-37`, `:97-101`) |
+| AttiInfo | 12 | `f×3` yaw pitch roll | degrees, with yaw and pitch negated (`:39-43`, `:120-125`); gen-B rounds to 2 dp and clamps all three to ±180 inside `decode()` (`chassis.py:137-141`) |
+| Imu | 24 | `f×6` acc_x acc_y acc_z gyro_x gyro_y gyro_z | acc in g (the sim divides by 9.81, `:218-220`) and negates y and z (`:239-241`); gyro in **rad/s**, also y and z negated (`:243-245`), whatever the `[deg/s]` comment above the fields claims (`:223`) and the `CHANGED: now in radians` note in `update()` (`:242`) |
+| Esc | 36 | `i16×4` rpm, `i16×4` angle, `u32×4` timestamp, `u8×4` state | rpm in -8192..8191, angle 0..32767 ≈ 0..2π, timestamp 600 units ≈ 1 s, state always 0 (`:145-172`, `:208-211`); order RF, LF, LR, RR with LF and LR negated for both speed and angle (`:198-206`), the same double negation as `0x3f/0x20`, so the angle field goes negative despite its 0..32767 comment |
+| Battery | 10 | `u16` adc, `i16` temp, `i32` current, `u8` percent, `u8` | the 10th byte is a constant 1 in the sim (`:327`); gen-B decodes it into a local named `recv` and throws it away (`battery.py:81-83`). The sim's four values are hard-coded dummies (`:331-337`) |
+| ChassisMode | 2 | `u8` mis_cur_type, `u8` sdk_cur_type | the sim pins the first to 0 and puts `Robot::Mode` in the second, whose own comment says 8 when stopped and 5 when moving (`:128-141`) |
+| Sbus | 33 | `u8` connect_status, then `i16×16` channels | the sim `reinterpret_cast`s an uninitialised `int16_t[16]` straight into the buffer (`:300-305`) and its `update()` only sets `connect_status = 0` (`:307-310`), so those 32 bytes are whatever the object happened to hold |
+| Servo | 17 | `u8` bit i = servo i valid, then `u16×4` speed, `u16×4` angle | gen-B re-reads byte 0 as `_recv` and unpacks the 16-bit fields **signed** (`servo.py:43-49`); the sim writes them unsigned (`:381-390`) and drives servos 0-1 only (`:392-401`) |
+| Arm | 9 | byte 0 unused, then `u32` pos_x, `u32` pos_y | millimetres (1000 × metres, `:362-366`); byte 0 is allocated and left zero, and both sides skip it, gen-B by unpacking `buf[1:]` (`robotic_arm.py:51-52`) |
+| Gripper | 1 | `u8` status | 0 normal, 1 opened, 2 closed, which is gen-B's own mapping (`gripper.py:36-45`); the sim forwards `robot->gripper.get_status()` (`:347`) |
+| GimbalPos | 9 | `i16×4` yaw_ground, pitch_ground, yaw, pitch, then `u8` flags | all four in 0.1° (the sim writes `-round(rad2deg(10 * attitude))`, `:470-477`); byte 8 is `(return_center << 2) \| option_mode`, which the sim's `update()` never sets, and gen-B reads `option_mode` unshifted (`gimbal.py:153-161`) |
+| Tof | 21 | 4 × (`u8` cmd_id, `u8` direct, `u8` flag, **big-endian** `u16` distance) | millimetres; the only big-endian field in the protocol, and both sides hand-assemble it (`sensor.py:45-50` vs `:422-423`). The sim allocates `4*5+1` bytes and never writes the last one (`:417`). An active sensor is `cmd_id 20`, `direct 65`, `flag 0xFF`, and a negative reading becomes `flag 0x0` with distance 65534; an inactive one is all zeros, and slots past the robot's reading count are never written at all (`:430-446`) |
+| SaStatus | 2 | bit-packed flags | byte 0: static, up_hill, down_hill, on_slope, is_pick_up, slip, impact_x, impact_y; byte 1: impact_z, roll_over, hill_static (`:269-274`). The sim computes only static/hill/slope/roll_over, so the other five bools are uninitialised (`:255-268`, `:276-292`) |
+| Pinboard | 36 | 6 × (`u8` io0, `u8` io1, `u16` ad0, `u16` ad1) | gen-B reads the ad pairs unsigned (`sensor.py:71-76`) while the sim writes them as `int16_t` 548 with io pinned to 0 (`:483-498`) and logs "AdapterSubject has dummy values" from `update()` (`:500-502`) |
+
+Four traps run through that table:
+
+- **gen-B rewrites what it decodes.** `UnitChecker.proto2val` (`util.py:82-86`) divides by the
+  checker's `scale` and rounds, and it runs *inside* `decode()` for attitude, velocity, imu and
+  gimbal atti. A driver that wants the bytes the robot actually sent has to skip that layer, which
+  is what `tools/rm_move.py` does.
+- **The two references disagree about units.** Position yaw: gen-B expects 0.1°, the sim sends a
+  constant zero. Imu gyro: the sim's comment says deg/s, its code writes rad/s.
+- **Fields nobody initialises.** SBUS channels, five SaStatus flags and GimbalPos byte 8 are never
+  written by the sim's `update()`, so they are stale memory and can change from push to push.
+- **One field is big-endian.** ToF distance is `buf[i*5+3]*256 + buf[i*5+4]` on both sides, the
+  only multi-byte value in the whole protocol that is not little-endian.
 
 ### 8.3 Unsubscribing / teardown
 
@@ -579,8 +646,17 @@ Subject bodies (sim `encode()` vs gen-B `decode()`, both little-endian floats):
 `sub_mode`**, unlike `0x48/0x03` which starts with `node_id`: `u8 sub_mode`, `u8 node_id`,
 `u8 msg_id` (gen-B `ProtoDelMsg`, `protocol.py:1770-1793`; sim `DelMsg`,
 `subscriber_messages.hpp:68-79` — both agree, so a `[node_id, msg_id]` pair is wrong on
-both). Reply is a single `u8 retcode`. `0x48/0x02` `VBUS_NODE_RESET` (`u8 node_id`) tears the
+both). The sim erases exactly one map entry, `publishers[key_from(node_id, msg_id)]`
+(`command.cpp:173-176`), so with one subject per `msg_id` you need one delete per subject.
+Reply is a single `u8 retcode`. `0x48/0x02` `VBUS_NODE_RESET` (`u8 node_id`) tears the
 whole node down — the sim treats it as `unconnect()` (`12_sdk_api_map.md` §2 step 8).
+
+Two teardowns happen without any delete from you, and both are silent: `0x3f/0xd1 = 0`
+(SDK mode off) runs `set_enable_sdk(false)`, which calls `publishers.clear()`
+(`command.cpp:147-158`), and the 3 s heartbeat gap runs `unconnect()`, which does the same
+(`:207-216`). `tools/rm_move.py` builds the delete frame (`p_del_sub`, pinned by
+`check_rm_payloads.py`) but sends no subcommand that uses it — its subscriptions simply end
+when its heartbeat thread stops and the sim times out.
 
 ---
 
@@ -645,6 +721,15 @@ proves it.
 | 18 | **Action progress is not a vbus push** — it is a plain `0x3f/0x2a` / `0x3f/0xb1` frame with `is_ack = 0` | decode those opcodes by themselves; match `action_state` on 0/1/2 and treat anything else as terminal (gen-B masks `& 0x3` on the gimbal path, so the sim's `6` stopped reads as `2` failed) (§6) |
 | 19 | **Video: the stream socket is armed by the command, not by the handshake** — one `async_accept`, `active` only after you connect, target = last datagram's source | send `0x3f/0xd2` first, then connect to 40921; re-send `0x3f/0xd2` after any drop, and send it from the socket you want the stream to land on (§9) |
 | 20 | **The action reply's `accept` byte cannot tell "refused" from "already finished"** — the sim assigns a 3-valued code to a `bool` on every movement opcode | treat non-zero as a generic failure and confirm the outcome from the push's `action_state` instead (§6, `12_sdk_api_map.md` §8 item 24) |
+| 21 | **`sub_data_num` is a decoy** — one subject per `0x48/0x03`. gen-B always sends 1, and the sim's publisher map is keyed `(node_id, msg_id)` and filled with `emplace`, so extra uuids are dropped while the reply still says `retcode 0` | send one request per subject, each with its own `msg_id`, and confirm pushes actually arrive before believing the ACK (§8.1) |
+| 22 | **Three uuids in the table are dead ends** — GimbalBase, Stick, MoveMode have no decoder in gen-B and are not registered by the sim, which logs `Unknown subject uid` and never pushes | subscribe only the 15 registered names; a clean subscribe reply is not evidence the subject exists (§8.1) |
+| 23 | **`sub_freq` is a divisor, not a rate limit** — `0` means "never publish", and the sim's `while (deadline <= 0)` loop emits a catch-up burst after any stall, with the first push immediate rather than one period later | send a non-zero Hz (1/5/10/20/50) and do not infer a dropped sample from a burst (§8.2) |
+| 24 | **Push frames reuse the subscribe request's `seq_id`**, and `msg_id` is the only field naming the subject | never de-duplicate pushes by sequence number; never reuse a `msg_id` for two subscriptions (§8.2) |
+| 25 | **gen-B's `decode()` rewrites the numbers** — `UnitChecker.proto2val` scales, rounds and clamps inside the decoder (atti ±180, velocity x/y ±3.5, gyro to whole deg/s, gimbal 0.1°), and the position subject applies its checkers only in `data_info` | if you need the bytes the robot sent, decode them yourself instead of reading SDK properties (§8.2) |
+| 26 | **The two references disagree on two units** — position z: gen-B scales it by 0.1, the sim writes `pose.z` (0 for a ground robot); IMU gyro: the field comment says deg/s, the code writes rad/s | trust code over comments, and cross-check any third source before copying a unit (§8.2) |
+| 27 | **Some push fields are never written** — SBUS's 16 channels, five SaStatus flags, GimbalPos byte 8 and the ToF trailing byte are uninitialised in the sim, so they drift between pushes | do not treat those fields as state, in the sim or in a fixture you record from it (§8.2) |
+| 28 | **ToF distances are big-endian** — the only big-endian field in the protocol, and the payload is 21 bytes, not 20 | hand-assemble `buf[i*5+3]*256 + buf[i*5+4]` and size the ToF buffer at 21 (§8.2) |
+| 29 | **`0x3f/0xd1 = 0` kills your subscriptions, silently** — the sim's `set_enable_sdk(false)` calls `publishers.clear()` | re-subscribe after disabling SDK mode, and never send `0x3f/0xd1 = 0` as a "polite logout" while you still want telemetry (§8.3) |
 
 ---
 
@@ -663,8 +748,8 @@ proves it.
 ./rm_move.py --robot 192.168.2.1 pos 1.0 0 90 --xy-speed 1 --z-speed 60
 ./rm_move.py --robot 192.168.2.1 gimbal -10 45 --speed 120 ; ./rm_move.py … recenter
 ./rm_move.py --robot 192.168.2.1 led 255 0 128 ; ./rm_move.py … fire --times 3
-./rm_move.py --robot 192.168.2.1 subscribe velocity,position --hz 10
-./rm_move.py --robot 192.168.2.1 watch 5          # decode 0x48/0x08 pushes
+./rm_move.py --robot 192.168.2.1 subscribe velocity,position --hz 10   # one 0x48/0x03 each
+./rm_move.py --robot 192.168.2.1 watch 30         # decode 0x48/0x08 pushes by msg_id
 ./rm_move.py --robot 192.168.2.1 info             # 0x00/0x01 version + 0x00/0x51 SN
 ./rm_move.py --unix enable                        # same frames over the message bus
 ./rm_move.py --robot 1.2.3.4 --dry-run move 0.3 0 -45   # print frames, send nothing
@@ -678,18 +763,28 @@ Design notes:
   thread, so each invocation is self-contained.
 * `--dry-run` prints frames without opening a socket — that is how the layouts in this note
   were produced and how they can be re-checked without a robot.
-* `frames` emits the fixed 11-frame sequence used as this note's examples, so every hex
+* `frames` emits the fixed 13-frame sequence used as this note's examples, so every hex
   string quoted here is regenerable; the two frames in §3 come from the live capture in
   `README.md` instead.
 * `drive` is the safe movement path: it re-sends the velocity frame at 10 Hz for `--secs`
   and finishes with an explicit zero, which is what gen-B's `drive_wheels`/`drive_speed`
   loop does client-side.
+* Subject decoders return the **wire values**, not gen-B's scaled and clamped ones: that
+  policy lives in the SDK's `UnitChecker` layer and disagrees with what the sim writes in two
+  cases (position z, IMU gyro), so decoding the bytes yourself is the only reproducible option
+  (§8.2).
 
 [`../tools/check_rm_payloads.py`](../tools/check_rm_payloads.py) is the conformance test:
 it imports the real SDK (`--sdk <path>/src`) and compares each of its `pack_req()` outputs
-with ours, plus the progress-push decoder against its `unpack_resp()` — 25 checks, 0 failures
-against `dji-sdk/RoboMaster-SDK` master. Run it after touching any builder or decoder in
+with ours, plus every receive-only path — the two action pushes and all 15 subject payloads —
+against its `unpack_resp()` and `decode()`. 45 checks, 0 failures against
+`dji-sdk/RoboMaster-SDK` master. Run it after touching any builder or decoder in
 `rm_move.py`.
+
+[`../tools/check_note_frames.py`](../tools/check_note_frames.py) guards the examples
+themselves: it collects every frame-shaped hex string in this note and fails unless each one
+is printed by `rm_move.py frames` or present in the `README.md` capture, so a hand-written or
+stale frame cannot survive an edit.
 
 ---
 
@@ -700,7 +795,15 @@ against `dji-sdk/RoboMaster-SDK` master. Run it after touching any builder or de
 | frame header, CRC-8, CRC-16, `attri` bits | **VERIFIED** | gen-A `duml_codec` equivalent, sim `ResponseT::encode_msg`, live frames (`README.md`) |
 | the two live frames in §3 | **VERIFIED** | captured on-device over the message bus |
 | every payload layout in §4–§8 | **VERIFIED** | gen-B packer ≡ sim decoder, and `check_rm_payloads.py` ≡ DJI's packer |
-| subject UUID table | **VERIFIED** | gen-B `dds.py:61-80` ≡ sim `command_subjects.hpp` |
+| subject UUID table | **VERIFIED** | gen-B `dds.py:61-80` ≡ sim `command_subjects.hpp:14-31` |
+| all 15 registered subject payload layouts and sizes | **VERIFIED** | sim `encode()` ≡ gen-B `decode()`, one buffer per subject pinned by `check_rm_payloads.py` |
+| one subject per `0x48/0x03`; extra uuids dropped by `emplace` on a `(node_id, msg_id)` key | **VERIFIED** (source fact) | sim `command.cpp:22-27`, `:161-171`, `utils.hpp:386`; gen-B `dds.py:271-278` |
+| three uuid-only subjects (GimbalBase, Stick, MoveMode) | **VERIFIED** | 18 uuids but 15 classes in gen-B, 15 registrations in the sim (`command.cpp:92-106`, `command_subjects.hpp:15`, `:28`, `:29`) |
+| push cadence: immediate first push, catch-up burst, `sub_freq = 0` never publishes | **VERIFIED** (sim behaviour) | `rmsim/src/topic.cpp:6-24`; never observed on hardware |
+| pushes reuse the subscribe request's `seq_id` | **VERIFIED** (sim) | `protocol.hpp:36-42` + `subscriber_messages.hpp:97-101` |
+| `0x3f/0xd1 = 0` and `unconnect()` both clear every subscription | **VERIFIED** (sim) | `command.cpp:147-158`, `:207-216`; `0x48/0x04` erases one entry at `:173-176` |
+| gen-B scales/rounds/clamps inside `decode()` via `UnitChecker.proto2val` | **VERIFIED** (source fact) | `util.py:82-86`, `chassis.py:137-141`, `:205-212`, `gimbal.py:157-160` |
+| uninitialised push fields (SBUS channels, SaStatus flags, GimbalPos byte 8, ToF tail) | **VERIFIED** (sim) | `command_subjects.hpp:255-274`, `:300-310`, `:417`, `:470-477` |
 | affine speed encoding in `0x3f/0x25` | **VERIFIED** | gen-B `chassis.py:59,67` ≡ sim `command_messages.hpp:397,399` |
 | sim ports 20020/30030, UDP-only, 3 s heartbeat, `connected` set by `0x48/0x01` | **VERIFIED** | sim source, cited inline |
 | sim video: `ctrl == 2` only, TCP-40921 default with a one-shot accept, UDP mode binds 11111 → client 40921, dead `VIDEO_STREAMER_ALLOW_TCP` | **VERIFIED** | sim `src/streamer.cpp:6-8,36-42,88-90,100-130`, `command_messages.hpp:927-952` |
@@ -715,6 +818,7 @@ against `dji-sdk/RoboMaster-SDK` master. Run it after touching any builder or de
 | real firmware rejects actuation without SDK mode | **INFERENCE** | `README.md` open item; never exercised on hardware |
 | real firmware checks crc16 | **GUESS** | nothing observed either way |
 | video/audio endpoint behaviour on hardware | **INFERENCE** | gen-B only |
+| which subjects real firmware publishes, at what rate, with which units | **INFERENCE** | gen-B constants and sim defaults only; the sim's dummy and uninitialised fields say nothing about hardware |
 
 To promote the INFERENCE rows, the cheapest experiments against a real S1 in AP mode are,
 in order: `rm_move.py --robot <ip> -v handshake` (confirms 30030 → 20020 and the reply

@@ -202,28 +202,31 @@ The 64-bit uuids are shared verbatim between gen-B (`dds.py:62-79`) and the sim
 
 | uuid | topic name | signal | SDK subscription API | sim subject |
 |---|---|---|---|---|
-| `0x000200096862229f` | `battery` | battery percent / voltage / current | `battery.sub_battery_info(freq)` | `BatterySubject` |
+| `0x000200096862229f` | `battery` | percent, plus adc / temperature / current that gen-B decodes but never exposes | `battery.sub_battery_info(freq)` | `BatterySubject` |
 | `0x00020009f5882874` | `gimbal_base` | gimbal base IMU | *(no SDK API)* | **not registered** |
-| `0x0002000949a4009c` | `velocity` | `vgx,vgy,vgz` + `vbx,vby,vbz` (m/s, rad/s) | `chassis.sub_velocity(freq)` | `VelocitySubject` |
-| `0x00020009c14cb7c5` | `esc` | 4× ESC speed + current + temp | `chassis.sub_esc(freq)` | `EscSubject` |
-| `0x000200096b986306` | `attitude` | yaw / pitch / roll, degrees | `chassis.sub_attitude(freq)` | `AttiInfoSubject` |
-| `0x00020009a7985b8d` | `imu` | gyro + accel + mag | `chassis.sub_imu(freq)` | `ImuSubject` |
-| `0x00020009eeb7cece` | `position` | `x,y,z` metres (z = yaw); `cs=0` re-bases on current, `cs=1` on power-on | `chassis.sub_position(cs, freq)` | `PositionSubject` |
-| `0x000200094a2c6d55` | `sa_status` | chassis status: 4 wheel speeds, body angle, 3 speeds | `chassis.sub_status(freq)` | `SaStatusSubject` |
+| `0x0002000949a4009c` | `velocity` | `vgx,vgy,vgz` + `vbx,vby,vbz` (m/s; z terms deg/s, and the sim forces them to 0 and negates y) | `chassis.sub_velocity(freq)` | `VelocitySubject` |
+| `0x00020009c14cb7c5` | `esc` | 4× rpm (i16) + 4× wheel angle + 4× timestamp + 4× state byte | `chassis.sub_esc(freq)` | `EscSubject` |
+| `0x000200096b986306` | `attitude` | yaw / pitch / roll, degrees (the sim negates yaw and pitch) | `chassis.sub_attitude(freq)` | `AttiInfoSubject` |
+| `0x00020009a7985b8d` | `imu` | 6 floats: accel (g) + gyro (rad/s in the sim); no magnetometer | `chassis.sub_imu(freq)` | `ImuSubject` |
+| `0x00020009eeb7cece` | `position` | `x,y` metres + a third float gen-B treats as 0.1° (`util.py:130`, applied in `data_info` only) while the sim fills it with the pose's angular term, hard-coded to 0 (`command_subjects.hpp:36-37`, `:97-102`); `cs=0` re-bases on current, `cs=1` on power-on | `chassis.sub_position(cs, freq)` | `PositionSubject` |
+| `0x000200094a2c6d55` | `sa_status` | 11 bit-packed flags in 2 bytes: static, up/down hill, slope, pick-up, slip, impact x/y/z, roll-over, hill-static | `chassis.sub_status(freq)` | `SaStatusSubject` |
 | `0x000200094fcb1146` | `chassis_mode` | chassis work mode enum | `chassis.sub_mode(freq)` | `ChassisModeSubject` |
-| `0x0002000988223568` | `sbus` | SBUS remote channels | *(no SDK API)* | `SbusSubject` |
-| `0x000200095f0059e7` | `servo` | servo angle/speed/state | `servo.sub_servo_info(freq)` | `ServoSubject` |
-| `0x0002000926abd64d` | `arm` | arm joint positions | `robotic_arm.sub_position(freq)` | `ArmSubject` |
+| `0x0002000988223568` | `sbus` | connect byte + 16 i16 channels (never filled by the sim) | *(no SDK API)* | `SbusSubject` |
+| `0x000200095f0059e7` | `servo` | valid bitmap + 4× speed + 4× angle (u16 on the wire, signed in gen-B) | `servo.sub_servo_info(freq)` | `ServoSubject` |
+| `0x0002000926abd64d` | `arm` | byte 0 unused, then 2× u32 in mm (the sim fills the second from the arm's z) | `robotic_arm.sub_position(freq)` | `ArmSubject` |
 | `0x00020009124d156a` | `gripper` | gripper state | `gripper.sub_status(freq)` | `GripperSubject` |
-| `0x00020009f79b3c97` | `gimbal_pos` | pitch/yaw, relative + ground-referenced | `gimbal.sub_angle(freq)` | `GimbalPosSubject` |
+| `0x00020009f79b3c97` | `gimbal_pos` | 4× i16 at 0.1°: yaw/pitch, ground-referenced + body, then a flag byte | `gimbal.sub_angle(freq)` | `GimbalPosSubject` |
 | `0x0002000955e9a0fa` | `stick` | RC stick overlay state | *(no SDK API)* | **not registered** |
 | `0x00020009784c7bfd` | `move_mode` | chassis move mode | *(no SDK API)* | **not registered** |
-| `0x0002000986e4c05a` | `tof` | 4× IR distance mm | `sensor.sub_distance(freq)` | `TofSubject` |
-| `0x00020009eebb9ffc` | `pinboard` | sensor-adapter GPIO/ADC/pulse state | `sensor_adaptor.sub_adapter(freq)` | `AdapterSubject` |
+| `0x0002000986e4c05a` | `tof` | 4× (cmd_id, direct, flag, **big-endian** u16) in mm, 21 bytes | `sensor.sub_distance(freq)` | `TofSubject` |
+| `0x00020009eebb9ffc` | `pinboard` | 6× (io0, io1, ad0, ad1): 12 GPIO bytes + 6 ADC words | `sensor_adaptor.sub_adapter(freq)` | `AdapterSubject` |
 
 The `*`-marked subjects in the sim's own header comment (`command_subjects.hpp:14-31`)
 match the 15 `register_subject<>` calls at `rmsim/src/command.cpp:92-106`; `gimbal_base`,
-`stick` and `move_mode` are commented out there and are **not** available in simulation.
+`stick` and `move_mode` are the three lines there without a `*`, have no struct anywhere in
+the header, and are **not** available in simulation — the request is accepted, then
+`create_publisher` logs `Unknown subject uid` and returns (`command.cpp:163-165`), so no push
+ever arrives (§8 item 26).
 The `tello_*` topics in `dds.py` are drone-only and irrelevant to S1/EP.
 
 Nothing validates the subscription rate. The docstrings advertise `1, 5, 10, 20, 50` Hz, but
@@ -777,6 +780,17 @@ Behaviour worth remembering when using the sim as a test bed:
   changes its source port between the subscription and the pushes stops seeing telemetry.
   `MAX_HEARTBEAT_DELAY = 3.0` (`src/command.cpp:18`, checked at `:194`) then `unconnect()`s a
   silent client.
+* **Telemetry pushes are cheap and stateless.** `Topic::start()` sets `deadline = 0.0f`
+  (`src/topic.cpp:18-24`), so the first push goes out on the next `do_step` rather than one
+  period later, and `do_step` then runs
+  `while (deadline <= 0) { deadline += 1.0f/request.sub_freq; publish(); }` (`:6-16`) — a
+  catch-up burst after any stall, and a topic that never publishes at all if `sub_freq` is 0. Teardown is implicit on both sides: `0x3f/0xd1 = 0` runs
+  `set_enable_sdk(false)`, which calls `publishers.clear()` (`src/command.cpp:147-158`), and so
+  does `unconnect()` (`:207-216`), while `0x48/0x04` erases one entry (`:173-176`). Each push
+  re-echoes the request's `sub_mode` and `msg_id`
+  (`include/subscriber_messages.hpp:111-112`) and inherits the request's `seq_id` from
+  `ResponseT(request)` (`include/protocol.hpp:36-42`), so all pushes of one subscription share a
+  sequence number and `msg_id` is the only field naming the subject (§8 item 27).
 * **Frame convention flips.** The sim's internal model is ROS-style (CCW positive); the
   DUML subjects are CW-positive. `command_subjects.hpp:34-45` implements
   `Twist2D → {x, -y, 0}`, `Pose2D → {x, -y, 0}`, `Attitude → {-yaw, -pitch, roll}` (degrees
@@ -979,7 +993,7 @@ Behaviour worth remembering when using the sim as a test bed:
     (`:1438-1442` vs `:1445-1449`). `Client` happens to call it with a zero-offset payload, so
     the bug is invisible in DJI's own stack, but any driver that reuses that pattern on a
     framed buffer reads the header instead of the payload. `tools/check_rm_payloads.py` pins
-    our decoder against `unpack_resp`'s offset-aware behaviour (25 checks).
+    our decoder against `unpack_resp`'s offset-aware behaviour (45 checks).
 24. **The sim's `accept` byte is a `bool` for five of its six action replies, so
     `accept_code`'s third value never reaches the wire.** `accept_code()` returns a
     `uint8_t` of 0 (running/started), 1 (failed/undefined/rejected) or 2
@@ -993,6 +1007,64 @@ Behaviour worth remembering when using the sim as a test bed:
     same byte on every movement opcode a driver uses. Read `accept` as
     "0 = will run, non-zero = something went wrong", and use the progress push (§6) to tell
     success from failure.
+25. **`AddSubMsg` carries a count and a list of subject uuids, but only the first entry is ever
+    published.** `Commands::add_subscriber_node` loops `sub_uid_list` and calls
+    `create_publisher(uid, request)` once per uid (`src/command.cpp:22-28`), yet
+    `create_publisher` keys the publisher map with `key_from(request.node_id, request.msg_id)` =
+    `msg_id + 256*node_id` (`include/utils.hpp:386`) and inserts with `emplace`, which never
+    replaces an existing key (`src/command.cpp:169`). The second and later `Topic` objects are
+    constructed and immediately discarded, and the following line, `publishers[key]->start()`
+    (`:170`), restarts the topic that already owned the key, resetting its deadline. The reply
+    still carries `retcode 0` (`include/subscriber_messages.hpp:59-61`), so the loss is silent.
+    gen-B never hits this because `add_subject_info` always packs `sub_data_num = 1` with a fresh
+    `get_next_subject_id()` (`dds.py:271-278`; ids count 20..255 at `dds.py:28-29`, `:157-162`).
+26. **Three of the 18 subscription uuids lead nowhere in both implementations.** `SUB_UID_MAP`
+    (`dds.py:61-80`) and the sim's uuid comment (`include/command_subjects.hpp:14-31`) both list
+    `gimbal_base` `0x00020009f5882874`, `stick` `0x0002000955e9a0fa` and `move_mode`
+    `0x00020009784c7bfd`, but gen-B ships 15 subject classes and none of them is one of those
+    three, and the sim registers 15 structs (`src/command.cpp:92-106`). The request is accepted,
+    then `create_publisher` logs `Unknown subject uid` and returns
+    (`src/command.cpp:163-165`): no push, no error code, and gen-B has no decoder class to
+    instantiate either.
+27. **Every push of one subscription carries the subscribe request's sequence number.**
+    `PushPeriodMsg::Response` is built from the stored `AddSubMsg::Request`
+    (`include/subscriber_messages.hpp:97-101`) and its base `ResponseT(request)` copies `seq_id`
+    while swapping sender and receiver (`include/protocol.hpp:36-42`), then sets `is_ack = 0` and
+    `need_ack = 0` (`:104-105`). So a driver cannot de-duplicate pushes by `seq`, and `msg_id` —
+    echoed at `:111-112` — is the only field that identifies the subject, which is exactly what
+    gen-B dispatches on (`dds.py:201-206`).
+28. **gen-B rewrites decoded subject values, inconsistently.** `UnitChecker.proto2val` divides by
+    `scale`, rounds to `decimal` and clamps to `[start, end]` (`util.py:82-86`), and it runs
+    inside `decode()` for atti (`chassis.py:137-141`), velocity (`:205-212`), imu (`:259-266`) and
+    gimbal atti (`gimbal.py:157-160`) — but `PositionSubject` applies its checkers only in
+    `data_info` (`chassis.py:112-119`), and the battery, gripper, sbus, esc, chassis-mode, tof,
+    adapter, arm and servo subjects do no scaling at all. Reading SDK properties therefore yields
+    clamped and rounded numbers for some subjects and raw ones for others, and the clamps are
+    sometimes narrower than the wire range: velocity x/y at ±3.5 m/s, atti at ±180, velocity z at
+    ±600 rounded to whole deg/s (`util.py:116-154`).
+29. **The sim's subject payloads mix dummies with uninitialised memory.** `BatterySubject` pushes
+    `adc 10987, temp 321, current -1234, percent 88` and a constant 10th byte
+    (`include/command_subjects.hpp:327`, `:331-337`); `AdapterSubject` logs "AdapterSubject has
+    dummy values" on every update and writes io 0 / adc 548 (`:483-498`, log at `:500-502`); `SbusSubject::encode`
+    `reinterpret_cast`s an uninitialised `int16_t[16]` into the buffer while `update()` only sets
+    `connect_status = 0` (`:300-310`); five `SaStatusSubject` flags (`is_pick_up`, `slip_flag`,
+    `impact_x/y/z`) and `GimbalPosSubject`'s `option_mode`/`return_center` byte are never assigned
+    (`:255-274`, `:276-292`, `:470-477`); `TofSubject::encode` allocates `4*5+1` bytes and never
+    writes the last one (`:417`). Fixtures recorded from the sim therefore contain fields that
+    change for no reason.
+30. **ToF is the protocol's only big-endian field, and its payload is 21 bytes, not 20.** Both
+    sides hand-assemble the distance as `buf[i*5+3]*256 + buf[i*5+4]`
+    (`include/command_subjects.hpp:419-424` vs `sensor.py:45-50`), and the sim's buffer is
+    `4*5+1` bytes (`:417`). Active sensors get `cmd_id 20`, `direct 65`, `flag 0xFF`, and a
+    negative reading is written as `flag 0x0` with distance 65534 (`:436-441`).
+31. **ESC, servo and adapter fields disagree with their readers on signedness and order.** The sim
+    writes ESC as `i16` rpm in -8192..8191, `i16` angle in 0..32767 (≈ 0..2π), `u32` timestamp at
+    600 units per second and a `u8` state that is always 0, in the order RF, LF, LR, RR with LF and
+    LR negated for speed *and* angle (`include/command_subjects.hpp:145-172`, `:198-211`) — the same double negation as
+    `0x3f/0x20` (§4.1). `ServoSubject` writes `u16` speed and angle unsigned (`:381-390`) while
+    gen-B unpacks them signed and re-reads byte 0 as a throwaway `_recv` (`servo.py:43-49`), and
+    the sim only drives servos 0 and 1 (`:392-401`). `AdapterSubject` writes its ADC words as
+    `int16_t` (`:493-497`) while gen-B reads them unsigned (`sensor.py:71-76`).
 
 
 ---
