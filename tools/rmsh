@@ -1,0 +1,48 @@
+#!/bin/sh
+# rmsh - ssh wrapper for the DJI RoboMaster S1.
+#
+#   1. makes sure the USB tunnel exists (macOS has no RNDIS driver, so SSH over
+#      USB has to be port-forwarded through adb)
+#   2. puts the on-device toolchain (/data/rmtools/shim: git, rsync, python,
+#      busybox applets) on the REMOTE PATH - the S1 rootfs is read-only, so
+#      nothing can be installed into a normal PATH directory
+#
+# Called by git (core.sshCommand / GIT_SSH_COMMAND) and by rsync (-e).
+# Both invoke us as:  rmsh <host> <remote-command...>
+# The <host> token is ours to consume; the rest is the remote command line,
+# which ssh re-joins with spaces and the remote sh re-parses.
+#
+# Transport: auto (USB if the device is on adb, otherwise LAN).
+# Override with RM_TRANS=usb|lan, address with RM_HOST=<ip>.
+
+RM_SHIM=/data/rmtools/shim
+USB_PORT=2222
+ADB_SERIAL=${ADB_SERIAL:-0123456789ABCDEF}
+
+host=$1
+shift
+
+if [ -n "$RM_HOST" ]; then
+	host=$RM_HOST
+	port=${RM_PORT_LAN:-22}
+elif [ "$RM_TRANS" = lan ]; then
+	[ "$host" = rm ] && host=192.168.239.1
+	port=${RM_PORT_LAN:-22}
+elif [ "$RM_TRANS" = usb ] || { [ -z "$RM_TRANS" ] && adb -s "$ADB_SERIAL" get-state >/dev/null 2>&1; }; then
+	if ! adb -s "$ADB_SERIAL" forward tcp:$USB_PORT tcp:22 >/dev/null 2>&1; then
+		echo "rmsh: no adb device $ADB_SERIAL - plug in USB, or set RM_HOST=<ip>" >&2
+		exit 1
+	fi
+	host=127.0.0.1
+	port=$USB_PORT
+else
+	echo "rmsh: cannot reach the robot (RM_TRANS=$RM_TRANS, adb serial $ADB_SERIAL absent)" >&2
+	exit 1
+fi
+
+exec ssh -p "$port" \
+	-o StrictHostKeyChecking=accept-new \
+	-o ServerAliveInterval=15 \
+	-o ServerAliveCountMax=4 \
+	-o ConnectTimeout=10 \
+	"root@$host" "PATH=$RM_SHIM:\$PATH; LD_LIBRARY_PATH=/data/rmtools/lib; $*"

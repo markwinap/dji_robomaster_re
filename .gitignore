@@ -1,0 +1,26 @@
+# Full-device dumps — reproducible from the robot with the adb/dd commands
+# documented in README.md (ADB connection / Firmware images sections).
+firmware_dump/
+robomaster_backup/
+
+# Reproducible from the .sig payload with tools/extract_0805.py
+module_firmware/extracted/
+
+# Working extraction of the 0801 OTA container - re-create with
+# python3 tools/extract_0801.py --extract ota_0801
+ota_0801/
+
+# Pulled from /data/upgrade/backup on the robot (pre-upgrade snapshot)
+module_firmware/ondevice_backup/
+
+# tooling / editor / python cruft
+.opencode/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Pulled blackbox log corpus (read-only capture; see tools/blackbox_pull.sh)
+blackbox_logs/
+
+# zvec-grep semantic index artifacts
+.zvec-grep/

@@ -1,0 +1,2989 @@
+Manifest-Version: 1.0
+Created-By: 1.0 (Android SignApk)
+
+Name: system/audio/langFR/commect_req.wav
+SHA-256-Digest: TjSoHX/0TwLiAXF3x7xK75XN/qqaV6XlkfrVPTOvoYY=
+SHA1-Digest: BiVnj7jmlDcD1ER1EqClvR1xas8=
+
+Name: system/audio/langSP/sys_upgrade_success.wav
+SHA-256-Digest: XTIj2v9yOwaPwCuEc8DUDi+cdMWo1Brugcitk4N+Fzg=
+SHA1-Digest: klFvaG17ntmy0pRXm9CBcfLfcb0=
+
+Name: system/lib/libon2_hantro_omx_core.so
+SHA-256-Digest: UydBKuuCr6jmcenB+wf95JJZTPN038lBEODFKwb1xgc=
+SHA1-Digest: O2LRued09FC83sM/AXIWvzRPAvs=
+
+Name: system/audio/langJP/10pct.wav
+SHA-256-Digest: GIM9KXdIs2x7a5kjlYxkwFbDiGWFP4ojMH0s1cBbJY4=
+SHA1-Digest: pUa5auLGh9Nnp1iHx2etBbzVRhI=
+
+Name: system/audio/langGE/20pct-1.wav
+SHA-256-Digest: Rgw7dR2mvwGhQL7nEayxh1STamMWB83mS7yDrBqp2Yk=
+SHA1-Digest: R3q4ZQ2L1EU0VKCUZiTAJP7nUgA=
+
+Name: system/bin/sdrs_log_cmd
+SHA-256-Digest: CRRYJZF2f+Exxk8TyamM9oZ2gx8FFn+Bdb51UmyhaRY=
+SHA1-Digest: ZPIR+M7uYvsLGmO8OIH0ZOLY+iQ=
+
+Name: system/audio/langEN/30pct.wav
+SHA-256-Digest: i2CF5AuWRgiVXaf3chcQcfHWyL4T+/L/4LVwB7OrYlA=
+SHA1-Digest: ciLOmnXF7rK2EROY0/uRT17ckXA=
+
+Name: system/lib/libsync.so
+SHA-256-Digest: Q5s1Wm1TS9QjR69y0qlnTG54EGvt9gSwdNi293HU9bQ=
+SHA1-Digest: NhuHV/99OxC+fr9VTQCXniBaxWQ=
+
+Name: system/audio/sound/switch_mode_to_activate.wav
+SHA-256-Digest: +IshrLS7++DD83af83ZcTeWvE/X0WdeuCimA2ryisNU=
+SHA1-Digest: Lqa1zragAla9KdnaxRkIeyAaMyw=
+
+Name: system/bin/test_switch_gpio.sh
+SHA-256-Digest: CrY8pX8lxND3XBPIkFF6XxQE+YW5+Iw7V/p0vZ3anzU=
+SHA1-Digest: KeRxUbbVn9gDuyLnPr3M9MJ3w3Q=
+
+Name: system/lib/libcamera_metadata.so
+SHA-256-Digest: Cdj7Jvb1DAM4edhNKlgSwBzkwS2zxBbXUyBrNc3Zkuo=
+SHA1-Digest: t76xIvb/87ne2Kzp3yWaDHr1c+A=
+
+Name: system/etc/firmware/ath6k/AR6004/hw3.0/bdata.bin
+SHA-256-Digest: chili6BbFMSEcpQ54QBCLKLb7hCpu36xOAVLlpCyvcs=
+SHA1-Digest: MG8/X1UjKpc06PEqlgeOSepZ0fs=
+
+Name: system/audio/sound/camera_error.wav
+SHA-256-Digest: RG1pprmbW7ecfq1W7UUCJk615pH6V8916pR7EIwt62c=
+SHA1-Digest: Jic4pwN3UlfTPt4wSER6D4G7ye8=
+
+Name: system/audio/langFR/50pct.wav
+SHA-256-Digest: VsEGFNcUsQrXI3R99xyra+Gn7mjx4DFKpmDSdzSBaYU=
+SHA1-Digest: 6f80JMEs7jdQreKV6hxEx+a2nVA=
+
+Name: system/lib/libsigc-2.0.so
+SHA-256-Digest: QTkOUeSrip1B0CR79OTf6+fCciP8ROdGCagYk7DDINE=
+SHA1-Digest: UGO8ACXRblGkR2N5DLiaTmYpzv8=
+
+Name: system/bin/test_hardware.sh
+SHA-256-Digest: TV9QomNjFDY/lVoCTUMIL5AModpyJLqhkCrh4cnghgc=
+SHA1-Digest: C9qfMxqjWk4v88Yn1Bu+/QJikTQ=
+
+Name: system/lib/libft2.so
+SHA-256-Digest: OeaQnjrfp6+15+uFca8CDdhrEA4eZlembckExW7TquE=
+SHA1-Digest: i86BGvCnfheRaZyChr/Wj7zVSYM=
+
+Name: system/etc/dhcpcd/dhcpcd-hooks/20-dns.conf
+SHA-256-Digest: 3UHS20TUlD09fExJviqN/7GdT2h2+J4kc4A6itNg47Y=
+SHA1-Digest: IqH5fAeDWzoGFa7nvwThnouGs8U=
+
+Name: system/audio/langKO/sys_upgrade_success.wav
+SHA-256-Digest: 18QqaXO2udPMMuqHE7lgfhB0/8K0KS+lS1zc5IMCMTo=
+SHA1-Digest: +NO/l/d0jkxQA67FduifJQaXLXg=
+
+Name: system/xbin/memtrack_share
+SHA-256-Digest: FvVzBxrcUWHfGBH7DdjMVNKC9irRkaNriZIA/5/gfKk=
+SHA1-Digest: upmB3Pqn6zjrEtzkhwQHYot4Vo4=
+
+Name: system/etc/dji.json
+SHA-256-Digest: Y9s+oLmTHMUZJVJlvmavNck2I8Y2qR7VnD/xAoD7jtg=
+SHA1-Digest: dLABdzQol+GIDpLtaY8UOhgFqR4=
+
+Name: system/lib/modules/ath6k/compat.ko
+SHA-256-Digest: QIf5wZnklIiCmDUc7N8sBundH7b2WVVBL4Z+ZrhCSBI=
+SHA1-Digest: EVeHkPDesLfYnSk0nGTEu+VvqiE=
+
+Name: system/audio/sound/media_sound_solmization_2GSharp.wav
+SHA-256-Digest: z2UL5XXWgWbl4QRt5mIrhtWtPxYiWi/bBiU16X2C/Ys=
+SHA1-Digest: PNvITY0Yhj/PlG85vAGxUf4rNgc=
+
+Name: system/audio/langJP/scan_req.wav
+SHA-256-Digest: EQ/RUI9/gCP72gmZ97KaJb794NYy1/YOi1h9m+umO4w=
+SHA1-Digest: nFHi0+MDYTKrJFtG7sxJv+zjr74=
+
+Name: system/audio/mic_ahc_close.apu
+SHA-256-Digest: yY7ND997Y4FxgIWcHyJCfVbx4U4D+ypfSoWZpd97U8I=
+SHA1-Digest: aeWLVr/jE1kK5AQ4JPN+05UlMy8=
+
+Name: system/lib/modules/ov5695.ko
+SHA-256-Digest: cqxkaZOY5Fi5POdpGpUK1RsQxxjxbIF22Q07fs5EFlE=
+SHA1-Digest: +o3L1/gBsqxxfW0vxXFbbQNbJZ8=
+
+Name: system/bin/test_enck.sh
+SHA-256-Digest: +VGmt2jBwdEROMHdDGi3gB0sjoHhySYThiK0D4ksTio=
+SHA1-Digest: nr1Y+oDU2PGO1lsJGrzz96bfjpA=
+
+Name: system/audio/langEN/80pct.wav
+SHA-256-Digest: tZzIrhvfRBkYlcjkwyzvV3sITMjKQSfVvroGrNBzeag=
+SHA1-Digest: 7rQP820v6xsV2UUIoGPt3355Cj8=
+
+Name: system/lib/libhwui.so
+SHA-256-Digest: fay5R+sEtPNrQlQ4HxpVO4W7gpgSsZEEKCW5BGTDdlI=
+SHA1-Digest: t3TO4Ak4M4Hud0nq1p2pBRPKYcw=
+
+Name: system/xbin/sane_schedstat
+SHA-256-Digest: +1YXzTtA0uNWoaqIjdl1c4Jx2VZuf0L8XW7RqpDvDeU=
+SHA1-Digest: oVhBT4o2OzDlflkohxRXM9Mk1RQ=
+
+Name: system/audio/sound/media_sound_solmization_2G.wav
+SHA-256-Digest: K9WAkcMfTKLid+7Azd2osf7AJobHOfnbM8gVewHlW6E=
+SHA1-Digest: 3vLPz8iwv6+3FF9FjJ81OKvsanI=
+
+Name: system/lib/libusbhost.so
+SHA-256-Digest: 3V3aKRaIhxsgyUxgKG8r1YHjhKk83u3flfxhbQngk/c=
+SHA1-Digest: 4tZk0U+NSYYrLudn7AQx+KMs5wY=
+
+Name: system/audio/sound/game_win.wav
+SHA-256-Digest: EAOqcoEMbdXzSkACgal98HyopblILvgxI99Zj/eXvCw=
+SHA1-Digest: uQhZDsiSyhHw2LMygg9+ZHdJT64=
+
+Name: system/lib/libcamera_client.so
+SHA-256-Digest: a5jAvx3QteQwwhU7R9xpmJk3d5viu1tGERxhqEJPp9w=
+SHA1-Digest: xa9DMQDO5HHsHi2HGnv/sa9Ak6g=
+
+Name: system/audio/langCN/wifi_password_err.wav
+SHA-256-Digest: KgwGNpaPTlZe/DmeztoI3Roet4HGy3aaMOVUyIhkSDo=
+SHA1-Digest: OcBivOthioU1BvKi0Ab9m8H/Na0=
+
+Name: system/lib/valgrind/memcheck-arm-linux
+SHA-256-Digest: I2SjXd7hPvqXtaI2iNXjWiLZecxucplvvBCfvfGCpj0=
+SHA1-Digest: AWPsxCacws+inarjbSj0Bbtyre4=
+
+Name: system/bin/test_sdr.sh
+SHA-256-Digest: d93uV4tTRWNGLMZwKI7ngwcrIb2FdzI3zTkvLfAXExE=
+SHA1-Digest: a/+tS/hKKvUhdSkiQmjk/eES4qM=
+
+Name: system/audio/langFR/qrcode_error.wav
+SHA-256-Digest: hgn3DvffGUmhM+FPd/4s3ZeIzRYnK/5lWpz2+KPUVL0=
+SHA1-Digest: rc/QWhnS4nkt2Rejq5ZMP5+/4HA=
+
+Name: system/audio/langKO/80pct.wav
+SHA-256-Digest: zAvVFk7nEhuuCQOSBh+Ne6gi65SsxCol99XnDgcqttE=
+SHA1-Digest: 1gE9W0bFqNB49iW4YaloG+RJuqY=
+
+Name: system/lib/cl_stub/libOpenCL.so
+SHA-256-Digest: CM8z89Q7D5OlUgGxOmqXW6UHhfxVYcwEQmGbd/v3mSE=
+SHA1-Digest: UVrcJ8Ad5vg+ZmO5GDUPaeJPQGA=
+
+Name: system/audio/langGE/40pct.wav
+SHA-256-Digest: h4fsgASVsHbfB1UsImN/373XjPDstY05SJh+tq430Ps=
+SHA1-Digest: nmOX2rAN2QW/D18sA1M7lf1mPhQ=
+
+Name: system/bin/test_opencl_nr
+SHA-256-Digest: H9NUoiv81QLc4t56GCjjyjrVHQbKtEUD8oRO2715FCY=
+SHA1-Digest: 5YmCm0dEv2Eeu4o+tTrfzw5MiwU=
+
+Name: system/audio/sound/media_sound_solmization_1B.wav
+SHA-256-Digest: yR9W0AomjqQ37SGY8/savDTHzPzxiyKpEGXBDti9XEs=
+SHA1-Digest: KKZ3YgnQWkMXWvu4L91rg7qmAPk=
+
+Name: system/lib/crtbegin_so.o
+SHA-256-Digest: YI8+kq54xL1jKYIzul2avMy4d64pohR6Tyk+CpX+Alc=
+SHA1-Digest: ftRzZmSwYRbQD2Q3d3r1UumCS4I=
+
+Name: system/firm/dji_scratch/src/robomaster/duml_cmdset.py
+SHA-256-Digest: QtaGh4Dl+LwHvJr4eodfCPUQvVlE2Vukpxkm9KkLKyA=
+SHA1-Digest: QomzMfHTek+H854+X/4Ia+4WQRk=
+
+Name: system/audio/langKO/50pct.wav
+SHA-256-Digest: W8/iABEOHAJGodmyorG71rSNKXXFCX6ExVJ3xl5SteA=
+SHA1-Digest: XFGWfzhJJZ57gTdYeKYh67nKGgY=
+
+Name: system/bin/test_fpga
+SHA-256-Digest: FTw1bGUUc8Bl9Cdj0rXmPbUBMegR/aTVtdzlxDIN4N0=
+SHA1-Digest: ehEWESrFSEbAORQSMaKdlr+Rywo=
+
+Name: system/lib/libnetlink.so
+SHA-256-Digest: 8L1m0UijosgZwLcuNaY6k8H9AgfDlEgHDByiX96TTLo=
+SHA1-Digest: nXK4sEh9PJXEhNBNqaOku+J7Erc=
+
+Name: system/audio/langJP/camera_error.wav
+SHA-256-Digest: /aEQJAlZsxJ4z94F2nUkT7Kihs3w8QntNie3N6Jfp/I=
+SHA1-Digest: 4/+40+lIoNlUhEb5e3XtzsBnxDE=
+
+Name: system/firm/dji_scratch/bin/dji_scratch.py
+SHA-256-Digest: Vw83RRadIw6b1FkH52PAAxGZsKY9oTbN7G4EAb3vkNg=
+SHA1-Digest: 8YHGK5sZkXDxME5FKYHvGzIzjfE=
+
+Name: system/bin/sdrs
+SHA-256-Digest: 9/I4ci8QZ62dF9hGoLrz7vicql5E9q2bshhQismJzWc=
+SHA1-Digest: Tcp23No45VKHxxpEghhw9B3xhBM=
+
+Name: system/bin/dhcpcd
+SHA-256-Digest: oaHk0R+iEa03nySer78leNl1MWHbwIx2yP9t2R79z48=
+SHA1-Digest: mkn3NeA09E+CM6cejI0Rh9ykWaU=
+
+Name: system/audio/langCN/70pct.wav
+SHA-256-Digest: okaWwtxo/0apqKpefV0PskO3YgGQ01bMGDvakngVYig=
+SHA1-Digest: NOL4Oc6nXSO4ST8yexccis6fUe0=
+
+Name: system/xbin/rawbu
+SHA-256-Digest: 5gqEjaRA9yEnMCKVY+rOUGu4A9BXLzlRj4PzfMXTpWI=
+SHA1-Digest: NRVaAz0fguLTcLH8Ck8Ia9Z3ZIM=
+
+Name: system/bin/test_wifi_xw607.sh
+SHA-256-Digest: lc27KvPPDpX298+65CM18k3uNTF3R0ow/pLYSOUQoKw=
+SHA1-Digest: cAi6KhlllrXyFA1RLku9SKEeqS0=
+
+Name: system/bin/dji_mb_ctrl
+SHA-256-Digest: MkP9sEj0SX/g0Z3sY/aZqvynIrTMY9782s2zP2qJL40=
+SHA1-Digest: dLhqLgg/rj4kF0/AQC/nr3QJ0w4=
+
+Name: system/bin/lib_env.sh
+SHA-256-Digest: amJEsMD6FWb5OcL0DeGFoq+nPgY8bTn4/LJAoOwPiAU=
+SHA1-Digest: YYC3TvwunxZoaQIU0Nc+6Hxm4Wk=
+
+Name: system/etc/security/mac_permissions.xml
+SHA-256-Digest: UGGTik5siSbbWuynCZADOcVxgdhdE4uGI5k2c3fjUFQ=
+SHA1-Digest: XGzfRhMp38xAbOUoOs587/axijw=
+
+Name: system/audio/sound/media_sound_solmization_2FSharp.wav
+SHA-256-Digest: av0jMCLunEy/LdBbl8M71jrqpzt1Y9bTyuxKrQbu6xo=
+SHA1-Digest: P/eZaynpJ+Bns6gS1NqS/DCFfTg=
+
+Name: system/lib/libkeystore_binder.so
+SHA-256-Digest: HeHZ8ZuXZlKcYKp5U4iqvi7jJnJIDKa3cpL6Q31c9sc=
+SHA1-Digest: xLtrR95LAx2C7pHPRvoKFUZa3po=
+
+Name: system/lib/libpython2.7.a
+SHA-256-Digest: HyBXimZLnDT4QOJ5hGDvZ1DWmWEPeAhuhMGjcBUBQVo=
+SHA1-Digest: 9cZmJmeoihgECUUHzk5sPuSfAI4=
+
+Name: system/audio/sound/media_sound_solmization_3CSharp.wav
+SHA-256-Digest: qs1rXraQBllYJa5UYGkqC1WKfdmWWw31wyAPdJlII8E=
+SHA1-Digest: HsXKPrsJ0NB9ouf9/Gc1OQEnLT0=
+
+Name: system/bin/test_switch.sh
+SHA-256-Digest: 4OuU+dI2mfNMGsydrU1qLT+trYKj8lX4dFMNi54Fh8g=
+SHA1-Digest: MnYasgDKyAmc1/d2pDrVr32jLxE=
+
+Name: system/bin/dji_blackbox
+SHA-256-Digest: cM7PAwQQ+cR2py41nwVRX8NBhm51ZlBk1ITBlUT7jGU=
+SHA1-Digest: uLjwVSQDLKED7Ndl5dSrE0oquVM=
+
+Name: system/audio/sound/media_sound_solmization_2CSharp.wav
+SHA-256-Digest: nul0DhHO3DPck3GoZGbfLJTNSlQA1NsCYaKRBbuqQ6s=
+SHA1-Digest: FpaV4w9ESuukkd/G/tJnUptWTUU=
+
+Name: system/audio/langRU/80pct.wav
+SHA-256-Digest: FBO5GHnXTlvY9AhHrNVSemgxCshoT/patiyMBt5nA2c=
+SHA1-Digest: VLGTpkiz5VjjFiD90CM/qxoesbc=
+
+Name: system/lib/libandroidfw.so
+SHA-256-Digest: c5978ZSX9GWWPYMP7YVHZp4WvqazqXE47L1j1Q1LloY=
+SHA1-Digest: rYtdWsMEJ2RftfYwQACyVEwCCD8=
+
+Name: system/bin/test_fpv_int.sh
+SHA-256-Digest: VL18ol0hlym3JRXoTwTOXWNc2ZVUR/cHHHaKk8pe9YE=
+SHA1-Digest: j8jKcdOplRTXISVVxFkZ6Of5ecY=
+
+Name: system/audio/langSP/scan_req.wav
+SHA-256-Digest: MxuRn8RxLzYn0BSHAh//Ua6XJpsmnjRyIGFju3tjKko=
+SHA1-Digest: dILT5wS9dpszDVSAIj4NAbEaYf0=
+
+Name: system/audio/langFR/wifi_password_err.wav
+SHA-256-Digest: a30B2l1B8+xmi3NF/Kdzq1meTe7+Dr5Rf0iN3v/iYdc=
+SHA1-Digest: n9FS//9GtszoiejSdt5+RG/eCRI=
+
+Name: system/audio/sound/media_sound_solmization_1FSharp.wav
+SHA-256-Digest: xkgN8qMw0Q50jVfKP3NTZsRi7iW1aw+xDvpgBBRtdrA=
+SHA1-Digest: RyojXWTDOGM3s9GwBnPCfEbCS7Q=
+
+Name: system/lib/libjpeg.so
+SHA-256-Digest: /f7N3GoHRma1+9keeUc/iY1EK4um9YDiflVX87nfSfo=
+SHA1-Digest: 9dXdUTfQokGCXWihh2EFFhDIFn0=
+
+Name: system/audio/langCN/50pct.wav
+SHA-256-Digest: a7Nw8pOwhugIn0GCH5nxtY0YAqlkV7gYiQ5LEGy4OIA=
+SHA1-Digest: T78s3T1Oypxk26q6Dv45J12bLZI=
+
+Name: system/audio/langEN/scan_req.wav
+SHA-256-Digest: LVWOlOmwVs91NuqLEYSbfyZ0/wLzh2I10mWsENPmlBg=
+SHA1-Digest: ycFjPbzpnrkUOBKY3WeBCgVH/Gs=
+
+Name: system/etc/event-log-tags
+SHA-256-Digest: /B1X+nHirhTzaKz8ta3Lf8CbrRwLky2HE1m6ej6ZSec=
+SHA1-Digest: nQfa5eMUyNJk3TiPSdgsqDPLUYY=
+
+Name: system/bin/test_cam
+SHA-256-Digest: uD6Mcdpvz9W0q+jpv/pKfWHtc9xIVPT5GsJLTpVVQcw=
+SHA1-Digest: Z8PPHDHDcIU5QA6IRHT6qUKvtxo=
+
+Name: system/xbin/opcontrol
+SHA-256-Digest: vghZMzHg10dHIT3ckIOP2+thS0+kdFl/AnP8K7+fSlg=
+SHA1-Digest: lLbgqzp8XWb/UsVYTSRZHrFc5oU=
+
+Name: system/audio/langKO/no_offCtrl_script.wav
+SHA-256-Digest: 73Paoy0V3C6bhCsROWZ4sktVBFSFXf9Nxg+bmOtvDSA=
+SHA1-Digest: B9tA3pcRM7ZHOy60mCcwCX0ckVg=
+
+Name: system/lib/libext2_uuid.so
+SHA-256-Digest: MCTAe+hbCM8vwPZx0Xeb+63ziEZj8xWRbHC6NFJRVeM=
+SHA1-Digest: 7DlkFRncq0fJKtwHo3evGCJn9i4=
+
+Name: system/firm/dji_scratch/framework/script_framework.py
+SHA-256-Digest: B+cmsqB3qq+NBNumH2j6aedFVYqHOZhoMQTdVoyZoag=
+SHA1-Digest: M5Q55XklYeGewVa4dzqQHmbPsKY=
+
+Name: system/xbin/busybox
+SHA-256-Digest: 75qc2tLnCzOWeV2ESx8SF9TFfSJO/j5B3fweDolim5A=
+SHA1-Digest: OPDXuTVE1myJ4xwdqwWCaDl4PJE=
+
+Name: system/audio/langRU/10pct.wav
+SHA-256-Digest: ubpKqDp9xHBmPgdWWr1b2/3SXWTLFa4USJ33Gm6aDrw=
+SHA1-Digest: WHN04HxD/yjggwY6qq+Ht/2uTcg=
+
+Name: system/bin/factory_out_test.sh
+SHA-256-Digest: E8AkM9h5KoKK56b5YDX/UzMQb1sDcPn4EuIS8GL+7Bs=
+SHA1-Digest: OH0CyJXXf3kieDFUq66HGZLc/xU=
+
+Name: system/lib/libwpa_client.so
+SHA-256-Digest: y9bYWdtrzpTml0Ba0qYwt8Y42HEk8vH5s/bY/qdwWAI=
+SHA1-Digest: vZNYVcv3qXoMBUork6mBo8E26eU=
+
+Name: system/bin/efuse
+SHA-256-Digest: rjOO85vRSp79zeljyB1Hh/MmBAIGKU4MTnxaynlZtgA=
+SHA1-Digest: bO03j87AmNif+Uzv1xhiuxUCFr0=
+
+Name: system/bin/linker
+SHA-256-Digest: 9AILGi8oB587pWh2hsjN1WLxRq7I45PsVrO30f2rAt4=
+SHA1-Digest: NJM/2vW/UeBWSbnNX40ID3Bwb3k=
+
+Name: system/audio/sound/media_sound_solmization_1E.wav
+SHA-256-Digest: aZHq8p4rjopSH1faQOdgaCTmz4MKOVx+MH3t6Czrq2M=
+SHA1-Digest: GKPcPOTF7IEV0TLQFiA3dE45KbQ=
+
+Name: system/audio/sound/media_sound_demo_scanning.wav
+SHA-256-Digest: Jx0oImDv2muEY4kc06a05kVjlCraAd1xbVXmRLX2BOg=
+SHA1-Digest: +5htc3NTm+IRkxrwR4aWuh0sRdg=
+
+Name: system/audio/langRU/sys_upgrade_failure.wav
+SHA-256-Digest: 2xLgbFirY+Pg+3w+YW6X9xJK1oDf6q7uRHwuSb5985I=
+SHA1-Digest: cLeafo1f6o06isTTTZJtjTe989I=
+
+Name: dji_scratch/framework/custom_skill_framework.py
+SHA-256-Digest: IHSUMtxy0jt5z01a7USzEyMuSyf1ROIPeGh0nGayi7I=
+SHA1-Digest: VwF4M7hBp2g2VnBTasNVGelv2Dk=
+
+Name: system/audio/langFR/wifi_settings_reset.wav
+SHA-256-Digest: 4MpaGVtKAGkUzV0FUieqAL6buaeDPFBrW0n9NKGSxz0=
+SHA1-Digest: wpdQ9pSHESVxKIKpy9Zd2EvHVOE=
+
+Name: system/audio/langRU/wifi_settings_reset.wav
+SHA-256-Digest: V0xUMdlrusSGYVdxfAvXPHLXdv69af+2Ezc+tLXB2IU=
+SHA1-Digest: 0PFKJuvx16ACYyr64cJK3XpnRn4=
+
+Name: system/audio/langRU/30pct.wav
+SHA-256-Digest: WQBUh9+Os/ExaPLC12Yi8ICVRlX+UwVE3/WaQp3Fn8U=
+SHA1-Digest: 4DAQJfeFoE5KXz6EdTDkch58u8w=
+
+Name: system/bin/test_mem
+SHA-256-Digest: rEERfTUkR1rJfAVqMGTqTrQkD395MMcwb+mDI1LZiNM=
+SHA1-Digest: iRRHy0Ud0lHzeWN+HJXie5LEuME=
+
+Name: system/audio/langEN/20pct.wav
+SHA-256-Digest: gGZF1QpXGKS0YgFKP4sICIuKciweWED/YOPXXxRkn78=
+SHA1-Digest: DawL94GIENZKdqnt9uiaY9Jb+34=
+
+Name: system/audio/sound/player_revive.wav
+SHA-256-Digest: ZrMmdEARcWFiHYJiDidZbWPPSHTGPhhvjphYbzdE3HE=
+SHA1-Digest: 6nUpcZvB0ABcSMWRaG7t0l0cOFw=
+
+Name: system/bin/keystore_cli
+SHA-256-Digest: 0bouKyJXMtX4JiNWjCuHZ0m9b160sNMuCYa/+1v7LkA=
+SHA1-Digest: KhV7isaRX8QXMJy/eWr1EyvN2Po=
+
+Name: system/lib/libx509ac.so
+SHA-256-Digest: K5EwqZ8Pjb0DbcnzNWtl2kVPxnmQXMfwHer7uqdoVfE=
+SHA1-Digest: Gtoe68hJnCow/iw/xNF2SDqFoBY=
+
+Name: system/lib/libiconv.so
+SHA-256-Digest: W3rb4CiT6TXhPpPJ04yyY3VSa3u9QzFL6VPmt4w7MWs=
+SHA1-Digest: 6a9lxpLoI7lj8XZX6Moiqq4lxrI=
+
+Name: system/bin/efuse_enck.sh
+SHA-256-Digest: /rrDGEc1EVJfmT7KP5UFUv/Jw3S3bXYPWmvjScwqBPU=
+SHA1-Digest: f0A2OpVOv3BXM4SoSh/6GedbeIk=
+
+Name: system/audio/langEN/qrcode_error.wav
+SHA-256-Digest: VRkS6tDNU1Vs4DvtZO8eijhH9914MW0gnoLvpVP5CoI=
+SHA1-Digest: fwFLMZ64h3EKjkM/18NQOT98z3c=
+
+Name: system/audio/langRU/20pct.wav
+SHA-256-Digest: 0NR0d2tvYabSA/vznNqh3wgy1wVdKh3gjZ4BF+QViDo=
+SHA1-Digest: dSk9LgOjdKrVX2XLIotw9G4s+pU=
+
+Name: system/etc/TBM_Latour2.bin
+SHA-256-Digest: aN+VIMyrprmMGgxN5ecPr76rQSr2TeChuf5bWkXczxQ=
+SHA1-Digest: cfQmaPYLrcf7ScB8htihNBNokx8=
+
+Name: system/audio/langFR/10pct.wav
+SHA-256-Digest: aibOoU8dM4yrIlQq9K17gmhZONmruMMBH8iOtJqTouM=
+SHA1-Digest: 4vHvMKs2PzGHKQGWCw5jYo7Ws2U=
+
+Name: system/audio/sound/media_sound_solmization_2A.wav
+SHA-256-Digest: DJ3/SzzlVB9dWlHBGh6FFD6yj/OnpRkaUZXVAUqE95Q=
+SHA1-Digest: vLcY1j6+qDGukG+JSm6E6LbBJWU=
+
+Name: system/etc/sdrs_offline_log.cfg
+SHA-256-Digest: NwtYVYZpUPm3jIm0ye3QAJIwY3UJtW7qpLMzYZkE6qg=
+SHA1-Digest: hFOMwEk3ThU6yXmjbm6vT0S0n90=
+
+Name: system/bin/vold
+SHA-256-Digest: QgVRQsRY5uYRmhAy56KQU5rxZ8+dFSDNzVCkaEGp8TI=
+SHA1-Digest: fdAM9Ltujy8I4JILJf+9PO6ohVA=
+
+Name: system/firm/dji_scratch/src/robomaster/rm_logger.py
+SHA-256-Digest: ggPKKwb6dXrHH57WWCRu7Nmy2oabOgEXar5xYlPq3hw=
+SHA1-Digest: 8DljNMWUkQuCNHi9uiZCMExbIkA=
+
+Name: system/bin/get_test_result.sh
+SHA-256-Digest: Lb5VODlDNy1sX2aZcTl514yZmxod9qm8C7sOf5wxhio=
+SHA1-Digest: F96zBRx1WJUF+bgPR8I+4C9QIjw=
+
+Name: system/bin/test_boardsn.sh
+SHA-256-Digest: 9auLi0gg/MQBKFjftr6f7w2OEzmeI6c5Oxf9zJHdTDM=
+SHA1-Digest: puKClpDRZW0d9gJI9kHKm4eTFGo=
+
+Name: system/audio/langKO/70pct.wav
+SHA-256-Digest: lcJCFduqbim7mWDfmXcYoaVerMaMeGVI4w+u3BNP6K4=
+SHA1-Digest: 6JdDm5wFUAhObaLa7JsNV8ZQ3F0=
+
+Name: system/audio/sound/tracker_fellow.wav
+SHA-256-Digest: nwlqOl0N5SbGo/Sed014G5+kmwleoWRLerYU40MYJVE=
+SHA1-Digest: 5mpnp/iL2kDTF0FMyGrjBhSvzIY=
+
+Name: system/audio/langJP/40pct.wav
+SHA-256-Digest: wsPtlEWlsbqlfbf4D9ndMrIJCIWF/uXAuWDj1Xm4oLg=
+SHA1-Digest: SkedQg8D8FkY5Emt56IPVIaZg+A=
+
+Name: system/audio/langGE/60pct.wav
+SHA-256-Digest: EgOCsM2t/AuOAotADx9MQqyvSttrQIPqFVWY/Z47Gnc=
+SHA1-Digest: nv7x+sZ6KoyRtYkgDU4mNHRe48w=
+
+Name: system/audio/langGE/50pct.wav
+SHA-256-Digest: h4fsgASVsHbfB1UsImN/373XjPDstY05SJh+tq430Ps=
+SHA1-Digest: nmOX2rAN2QW/D18sA1M7lf1mPhQ=
+
+Name: system/audio/sound/media_sound_solmization_2D.wav
+SHA-256-Digest: 1BdQXccGZVeeG+T2ymINtA1CULx2XSVS2JQFevxpvGA=
+SHA1-Digest: 9vJOMu2KoYwHHTvriPDzKfW71VY=
+
+Name: system/bin/ime
+SHA-256-Digest: f9/1WEUf/r7DfusISIAUQyisKr0yyJrAlyeBltUsHxs=
+SHA1-Digest: tRT4xXnmwLMmpCiARGf1xmn/8K0=
+
+Name: system/lib/liblog.so
+SHA-256-Digest: MX4+6n0HBpJTv/n5RXoFL/AUuxBEQZPd0GCH3pt1DT0=
+SHA1-Digest: LSZGLrtL5MjKDMzClLpljqhhucI=
+
+Name: system/usr/share/bmd/RFFspeed_501.bmd
+SHA-256-Digest: dhoQDfLp4sD3H8epkXgXkuDe049yurRnD/R49zg1ehw=
+SHA1-Digest: U8VAt4ToJM9cf23UWSW02bJYN+M=
+
+Name: system/audio/sound/tracker_lock_target.wav
+SHA-256-Digest: gcavRn5Eiun1Znn8t7Ngo+w7Dzx8bvjV25vb01oo7pA=
+SHA1-Digest: zwrrIshbOzWVn1ssZv0cuI1XWZU=
+
+Name: system/etc/firmware/ath6k/AR6004/hw3.0/otp.bin
+SHA-256-Digest: +S4aPzgaPQDAqy8NC4uB6JQYSEsGk06VHHdCFFBjZO4=
+SHA1-Digest: OhhC3Ac18jxB5DVWb/ea/A3VFmI=
+
+Name: system/bin/test_arms_link.sh
+SHA-256-Digest: FdgUCtEQIKkPSa/PHFiT74QqQw46cgx6j6OIFnfBA1w=
+SHA1-Digest: qkT9UXRF88I+nzvczbimTX6nx0c=
+
+Name: system/bin/nr.cl
+SHA-256-Digest: 27E8sT2jIsKvbey0g20kD3FmV7+IMkzBLZFNyCguWQc=
+SHA1-Digest: eX05qqHw7+X9FKmE2GSGMTfTaRo=
+
+Name: system/audio/langRU/no_offCtrl_script.wav
+SHA-256-Digest: HeNjJ/FzTMzimqrZbIKl945+p3MTKtEAlvg96/pE6pU=
+SHA1-Digest: 7daqlRS9C2Xm+0umBoQbznlXtjc=
+
+Name: system/xbin/micro_bench_static
+SHA-256-Digest: r+rq+Gqi4STjdTMUMrPstuDacsU7IdVpITyv+FOnwn4=
+SHA1-Digest: YZ8is6kqyKMOSFsC/QTfRVnxP+Q=
+
+Name: system/bin/test_wlc
+SHA-256-Digest: S60YeOdJ+LVut42Y8X3BM3bs2FJrMzcT23WX8wtiQwQ=
+SHA1-Digest: tmB1doCQSI/EIJvDpKc2hX2pLx8=
+
+Name: system/audio/sound/qrcode_error.wav
+SHA-256-Digest: TM3ReOM+ZQfUvz/wwqA92Lz1pH4+JWpMrwslrnEVDZQ=
+SHA1-Digest: J1Ix1K7smfXXKxDpyYnfx0GCr+M=
+
+Name: system/audio/sound/player_hitted.wav
+SHA-256-Digest: KoDYwvRvI+9fC3Eg9ROuah3b9zHELjwWS3yAxQ52c1M=
+SHA1-Digest: nluMuKz9USBZjTQ8Ynymlpj/Oz0=
+
+Name: system/bin/imsoptions
+SHA-256-Digest: pBnXGE/zBSdM8o8jzRXTMAqWoQWyBmPj6DyO9V3ojjU=
+SHA1-Digest: BG9E2KfHtx2p88QT8xusyfyn+c4=
+
+Name: system/audio/sound/media_sound_demo_shoot.wav
+SHA-256-Digest: iUQUZyZteVMcQRzL/rYbl5DdHvROg5tmmk9GPKxItG8=
+SHA1-Digest: E8UttQPGL98AViHchIEl7L+/lUM=
+
+Name: system/audio/sound/skill_acceleration.wav
+SHA-256-Digest: TZHGNTo24WNdOVkEqdwo0fydQACbJSZ3z5p6TnkD418=
+SHA1-Digest: 9kbv6uSYunBtXhFoUkmimfBWWSg=
+
+Name: system/audio/sound/media_sound_solmization_1F.wav
+SHA-256-Digest: 67AwjOBc9X7mJMUnrN5vzZ8OKiR7XKJ47oqgiSCnHIY=
+SHA1-Digest: oFdAoQj9VkOCK6AzsafqbWIQTg0=
+
+Name: system/audio/sound/media_sound_solmization_1D.wav
+SHA-256-Digest: jovY1yrhfaf8/Xo70CBcLHVUyPiJEGfVZ6sebdMjoYY=
+SHA1-Digest: GT40/zzGNDAIFVC2VxBzu1b80YI=
+
+Name: system/firm/dji_scratch/framework/custom_skill_framework.py
+SHA-256-Digest: IHSUMtxy0jt5z01a7USzEyMuSyf1ROIPeGh0nGayi7I=
+SHA1-Digest: VwF4M7hBp2g2VnBTasNVGelv2Dk=
+
+Name: system/audio/langJP/wifi_encrypt_err.wav
+SHA-256-Digest: P1C+Q1xFo9HxjacJduDxRn3k6GxyXOh9RBaE9TyHu9U=
+SHA1-Digest: 8WW+5O46e3uelj+pDshDLFtxb5A=
+
+Name: system/audio/langKR/sdr_mode.wav
+SHA-256-Digest: YuCNcyX64MtwyQXGMwxy97qJN02S9qybKInQs20634w=
+SHA1-Digest: VbLwBVduucw0nkHLphI+rCfBdSg=
+
+Name: system/lib/libiil.so
+SHA-256-Digest: FfaSGKW0aXrBpGn7M1IBh3E9LNDQvIZWCp9voFBzwzw=
+SHA1-Digest: aYIvvS+LIwUBCQnQCt0rtIxiV64=
+
+Name: system/bin/test_fc_usb.sh
+SHA-256-Digest: HEL2pW5pYSgjlpTJn+IoICVHaA5ZqAQuH3zfpBESeBA=
+SHA1-Digest: gH5Yibindkec2S0YCkWYa1SB11o=
+
+Name: system/bin/lib_test_cases.sh
+SHA-256-Digest: haKNyUNFMaaRla523MBW3hHOScyEYI4WB8r5LIPjrcM=
+SHA1-Digest: 3+c/Y5JA21qR9RlGYPag29HRLy8=
+
+Name: system/audio/sound/media_sound_solmization_1ASharp.wav
+SHA-256-Digest: cbUcopRz8gA9mr7066+M8YDkRpjsnyfd4Pt0T96QwEE=
+SHA1-Digest: z5412atqhlnpLH+h8K5d5LrYZzc=
+
+Name: file_contexts
+SHA-256-Digest: vrbt9E97HTL2ucuiyducIItupDmf7ZMMI63t8VKwhRQ=
+SHA1-Digest: s3SOrC1CGD1yfS9Zdq8YjmOrAU4=
+
+Name: system/lib/libgccdemangle.so
+SHA-256-Digest: 12MASvHFl0IOaHyNhqja/03cbQwbWmSjQuFtkEMzFvQ=
+SHA1-Digest: Ou7uHuFjU2liI7cwqbLS2g7Yi6g=
+
+Name: system/bin/spk_audio
+SHA-256-Digest: U22Ihil1g94Yzyc5Db239+to7w/fScXSEng5ljBpot8=
+SHA1-Digest: 09umVIo/RoWnOKc44twUtOZZPY0=
+
+Name: system/audio/langCN/60pct.wav
+SHA-256-Digest: RzMvf6ZiFJKXHYDReGIW+O/sll+D/51sWINdB6oRf6U=
+SHA1-Digest: IYQxXB4tZe8pSjviF7TC+chVIuA=
+
+Name: system/audio/langKO/30pct.wav
+SHA-256-Digest: jaPdQ1f1BACnLK5TIzoZ/tAvTCLrFBkq8JPRA6FOHbg=
+SHA1-Digest: XP9hgOmqr6S5im3VvRUqBNOl3j8=
+
+Name: system/audio/langJP/30pct.wav
+SHA-256-Digest: rNLfIuk6jDQzRDB9zfULCIVkN5cX4+8/AYqNzDSBNes=
+SHA1-Digest: xEZ6S4+gM7WyLZDRrwlAMDzBAhA=
+
+Name: system/lib/libz.so
+SHA-256-Digest: tgS1ZDcCf0OBhTABmVrhZ9MspMuj9NN+ujBiHs+xbX8=
+SHA1-Digest: PUUsYF/x0KhTR61tIAaDisfvM7Y=
+
+Name: system/etc/security/otacerts.zip
+SHA-256-Digest: jLV0SE3X0FxGGZc4y+zpNgYlLzcvrP3Vjv2tP61p7Oc=
+SHA1-Digest: ykC0+7X0KOOojClHoAdorjgoJs8=
+
+Name: system/audio/sound/sta_mode.wav
+SHA-256-Digest: JRh/u+kWV0nQB6fmTQWYFS8z+vkr8O6ZznIIctwkXMo=
+SHA1-Digest: dG+SAHoqNKcN1RXLLlTAvC2CU7U=
+
+Name: system/bin/test_cp
+SHA-256-Digest: lYThilL8+ZAcy/UI3XX90IHtbKThFxzXLH/wBuXsR8I=
+SHA1-Digest: //XWSPTvdnUT47tna4CEnl1q61Y=
+
+Name: system/firm/dji_scratch/src/robomaster/event_client.py
+SHA-256-Digest: HpJ7HUrvn741fv6RCRf0yxn+yaX1eCiKj8sJturzGPI=
+SHA1-Digest: Uwrll6Ahh5qr3hzqs94RUIPLDZA=
+
+Name: system/audio/langGE/wifi_settings_reset.wav
+SHA-256-Digest: O4tHlzZFxEFmJ9PHTuw5ltneo/aknemnDtPUzhCFNmc=
+SHA1-Digest: +uMvkPfct/KVpSJz6EkpYZs9xks=
+
+Name: system/bin/dji_cpuburn
+SHA-256-Digest: 4jV1YbhwYXBgLreAHL4naZ3TFLymNQo53tHRq9mHJJ0=
+SHA1-Digest: YE80Et37Haq2WUu7on69lWuAIJg=
+
+Name: system/bin/camera_stress.cts
+SHA-256-Digest: HotoYfQMGXKhhvq9P8wXxZKwDjLdr9OmQ3rXc+IeInw=
+SHA1-Digest: A/I1q1MlcrjtAvWgUGayx9CGe2k=
+
+Name: normal.img
+SHA-256-Digest: +z/rTZtkUxkqkUDVFy4CDY64akG6Z+G6HuMpVb/8HcE=
+SHA1-Digest: Q5NypVpLsrfgjt0MTJyGOa0MM7Q=
+
+Name: system/bin/tinypcminfo
+SHA-256-Digest: iRNSePgL3UDko42MxYbs9euzfkXqamLOMxzMjWTSIoI=
+SHA1-Digest: gW/Vbz9N7luaprZSnOPjv3uSRzA=
+
+Name: system/audio/langSP/10pct.wav
+SHA-256-Digest: wvNHWkPLKlZJXirgTjdT9zZmzW4QyZ58eO58zmR56gw=
+SHA1-Digest: HZPrP310YtYrpwVsSWESoM7ndXI=
+
+Name: system/lib/libOMX.hantro.81x0.video.decoder.so
+SHA-256-Digest: OILNGqyvvWJnjgof5veCEawNskeRo6EYGAdcNFLl1MU=
+SHA1-Digest: qhiGJ1RGVQUtCuBi4N/vnH0vV0A=
+
+Name: system/lib/libpthread.so.0
+SHA-256-Digest: NB+TnlDsnylt0/0KOCTCjeBJRfG1M0SP8ViWmBqxJgM=
+SHA1-Digest: jAcucW013+1odpcjYzUEw7CuQnY=
+
+Name: system/xbin/memtrack
+SHA-256-Digest: Dc8HkUplVmVFAMn31QSRyFWdwpwtpYV9YbeJbX/4M8s=
+SHA1-Digest: 8R6k/FQizg6gzjmW7N6CP9XtE8E=
+
+Name: system/lib/libicuuc.so
+SHA-256-Digest: KGyOu3lj4FW6wYElSpDD9JeaMzzOtwFYD3+I6r3In2E=
+SHA1-Digest: U7UOUIbok308jXAJcgo/jte1jNk=
+
+Name: system/audio/langSP/no_offCtrl_script.wav
+SHA-256-Digest: t66sZM6v36iY78XPVfF1BPwh3EO1GBiX76/XnXEduLc=
+SHA1-Digest: 9U6nGgmwFb8hBdp5ysffeZ6b2rs=
+
+Name: system/bin/test_uav.scr
+SHA-256-Digest: vqhignrXs5M/GsKtcoIJaB9xSUzDeZcMPb2QZdm9l+s=
+SHA1-Digest: 7DR+F/YpHc9qP5fVO+CftNDTeW0=
+
+Name: dji_scratch/lib/script_manage.py
+SHA-256-Digest: +ediKkOuCUvPky+M/aN8Q19+7Hp5fTfmtiNrghXwxbM=
+SHA1-Digest: gB0IaanUQtkCj1j/U5ddMfNbkg8=
+
+Name: system/audio/sound/connect_failed.wav
+SHA-256-Digest: ZvpeeKcyl+l18JH7Lrt2HUMFcgmnrSIgyqzIJybYmZ0=
+SHA1-Digest: DgudUqVs9VKPqFf7z6iCbElGpAs=
+
+Name: system/bin/athsoftap.sh
+SHA-256-Digest: LBXGlJERi0kqRdu5JYHCsZm0joT+rDXqpH6fXGpGWaQ=
+SHA1-Digest: utcFTcTQ13qiKGPLNZpMZyRIi9w=
+
+Name: system/audio/langJP/90pct.wav
+SHA-256-Digest: Tb66MKbBlCkAW4uJXENKlv7h9PYAO8f0s9j9uk1ObG8=
+SHA1-Digest: D85yoBjIhTu6J+wcNW4mHyRp86s=
+
+Name: system/bin/tinymix
+SHA-256-Digest: mZk3OGfIoTklb79bg5GC/Zd7V2OlW8jR+4EKAniGv/M=
+SHA1-Digest: +L0sIbyz/WqXuq1JxVYyvn2+JMM=
+
+Name: system/bin/thermal
+SHA-256-Digest: XuASbJ2NRJZdnK5hwoCxX+Be4y5l9UGlX7PamuRADnc=
+SHA1-Digest: FGXbl+K7zGBCKbMpfvTc4RQgR/M=
+
+Name: system/bin/dji_net.sh
+SHA-256-Digest: z3dYWQHBETlSxo2fl6bVhpyovVh37CUWDNpbD0te03s=
+SHA1-Digest: WrFuQl+N8v94EOva5AmiL3BBnuY=
+
+Name: system/bin/test_wifi_art.sh
+SHA-256-Digest: H1P0H/LgmTBtqqT8jRIfv2h5QYhPJuUjyGPKaUztPDw=
+SHA1-Digest: HgWbmEX/k9rLmNVmGCv7MvU/vOQ=
+
+Name: system/bin/test_modem
+SHA-256-Digest: RueTzKncMsXjhyvQu3/tCDgAIafSAdrhe65MgY7Lzio=
+SHA1-Digest: kWAcYN/7bqsc7C3NPG8pvcc7Xp4=
+
+Name: system/audio/langEN/no_offCtrl_script.wav
+SHA-256-Digest: LH3c8XQwzOahXyMbDYjU0wFrv5WfTmPeVl2PuWGICmo=
+SHA1-Digest: 7YBtjADg7EfMe2YVwmTUvbrptmk=
+
+Name: system/audio/langEN/70pct.wav
+SHA-256-Digest: BVg+MsEVOa9q368bqTyiuoFsZsvGfWfe4ExZBHqpMbw=
+SHA1-Digest: BdxwUEhtdQaLUMZdxJl9hu4EGFg=
+
+Name: system/audio/langEN/40pct.wav
+SHA-256-Digest: oPi2boJRTAOjTgb9MLrLW3uob+TeeTBfRlvj+j9WLVc=
+SHA1-Digest: ETDdza4Hrbs/d2FIv2shKd+A4hI=
+
+Name: system/audio/langGE/qrcode_error.wav
+SHA-256-Digest: X94Vh15DNeO6Un5rjtimAaDSyoK+J9AHZndnAM0vaPE=
+SHA1-Digest: WxDdPFRmsMiIRr4149hzw8MvAPc=
+
+Name: dji_scratch/src/robomaster/multi_comm/ir.py
+SHA-256-Digest: 47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=
+SHA1-Digest: 2jmj7l5rSw0yVb/vlWAYkK/YBwk=
+
+Name: system/audio/langSP/wifi_encrypt_err.wav
+SHA-256-Digest: IZ5H/On4n4IXr4s+OJtVfvClOUpPwGei/PdZlVo+/ks=
+SHA1-Digest: 6TLUOnjlkB3UOPXqwAMMGk+Qvu0=
+
+Name: system/firm/dji_scratch/src/robomaster/rm_module.py
+SHA-256-Digest: fbHTqcaOrInMCtHVLM3OMZXhwhKO+aiGbxRs6+Yf9yw=
+SHA1-Digest: GxyD5Sf2CHlH0NdDppqyDNcOkk8=
+
+Name: system/audio/sound/tracker_lose_target.wav
+SHA-256-Digest: hwKTdvk/AAjrQWRDaO8FSpKg4C5uT8WbHXQZWuGC+fY=
+SHA1-Digest: FJ5j6vZfJGXjXDjsfDXQj1bSzN0=
+
+Name: system/bin/tinyplay
+SHA-256-Digest: se3YDS72FhjOTJ+RgzGTFRNq7W0Zq83H/oHUnNGUdSQ=
+SHA1-Digest: RGXNMd1yxtYUaAWnkzyU7MMcuy0=
+
+Name: system/bin/test_mic_xw607.sh
+SHA-256-Digest: Mhm3toR+wr5Wd5l6uH6xIVz3VHkZbVj1WSKDTMuweJA=
+SHA1-Digest: /IuN8afn14nj5K+PXdIsERzO2U8=
+
+Name: system/etc/install-recovery.sh
+SHA-256-Digest: uehqlLr0h9bKcyazPgG7rD9AkB8s6wuC61CCZ7nwqsE=
+SHA1-Digest: OkscSLAhZxduhl73qW1aryliNL0=
+
+Name: system/bin/test_fc.sh
+SHA-256-Digest: AyJSheCx6lok4RQN7Jv9XBTObmbCrd9QeCxMjm7xLJg=
+SHA1-Digest: D/agHDBWXk2aWFMQNPxH37mUiZI=
+
+Name: system/bin/test_emmc_xw607.sh
+SHA-256-Digest: cvuzKepNQ2BREWwiBbuSKsQwYwQ+nwdhtI5yfkSRxGA=
+SHA1-Digest: mfYmFRzgOhCaeiBf78mf/tKSBRs=
+
+Name: system/audio/langKO/sys_upgrade_start.wav
+SHA-256-Digest: 6kN1epztp2yZj2wvGgtXIXdABsMAp5ixTzRraVYfzsI=
+SHA1-Digest: dHLXbFNORlqLmcekbVem56DsdfM=
+
+Name: dji_scratch/framework/script_framework.py
+SHA-256-Digest: B+cmsqB3qq+NBNumH2j6aedFVYqHOZhoMQTdVoyZoag=
+SHA1-Digest: M5Q55XklYeGewVa4dzqQHmbPsKY=
+
+Name: system/bin/dji_log_control.sh
+SHA-256-Digest: um1+8f61fRMB3cxeIiNuDIxNP9sUcndYiKlNCFt8mfw=
+SHA1-Digest: pWFQZcbwZkLisB/utqCGKEwaIhU=
+
+Name: system/xbin/procmem
+SHA-256-Digest: czXQZLC2MF039RX1nUcqgMnngt5Mrazky73BALU1GmI=
+SHA1-Digest: 6xCFQmDQxHFlinuYCHelfB/CahM=
+
+Name: system/lib/libpixelflinger.so
+SHA-256-Digest: bXW8uYA9h5mQ7m87FDjwSI6K90BVqCTfr63wX9KmMIo=
+SHA1-Digest: xdcqmLAnHhdOKwFMtyTrjLdHYhw=
+
+Name: system/xbin/procrank
+SHA-256-Digest: fW9ayYYUZDTfrRGLqjDoVFeqGTFeJChnW8LJ1A+JtSs=
+SHA1-Digest: FinqEaH/V+4mUJtNHNSXpvBVPxY=
+
+Name: dji_scratch/src/robomaster/rm_define.py
+SHA-256-Digest: anJdCWPcID7t0zA5IfB7BMuyam4/2/jF6dsd4EyJWjE=
+SHA1-Digest: ALm1HTENO9C139WzHElzQXOwzzA=
+
+Name: system/audio/sound/sys_device_connect.wav
+SHA-256-Digest: z7uAZsKe3KcXwv/dHc62pn3zo+WiEv418w3By3Mxqpg=
+SHA1-Digest: 6BjP1nOJ1M17DfZQs1le3RxVNok=
+
+Name: system/bin/test_ultra_reset_pin.sh
+SHA-256-Digest: 2zyxLyr4Xi8Nts8nK6DZg4cDVjdyUN0538MPGDrJfuo=
+SHA1-Digest: nAaVbnT2i0LjHAkM6E4p5lgJit8=
+
+Name: system/audio/sound/connect_req.wav
+SHA-256-Digest: j2MgIrVaJwtApnbrxO2sNCmF4tN8Y9vMaioM9SPAT0I=
+SHA1-Digest: x1qNQXh6iboifqDL4lT8QxX0mf8=
+
+Name: system/bin/dji_hdvt_uav
+SHA-256-Digest: 2+3DIwPp4xLVLPWHAPlVCnN4QMZSQ3dvkru8OhGJfTY=
+SHA1-Digest: 9JnvqsvvT5BSepr9CLdhaDmnqXw=
+
+Name: system/lib/libOMX.hantro.7280.video.encoder.so
+SHA-256-Digest: mDX3e0Mc+upynlpy55+qxGL8Eg7XbWEP3QFc9BiX+n8=
+SHA1-Digest: qAEwrIddzBXYIF19N90U/eUA2DU=
+
+Name: system/audio/langJP/sys_upgrade_start.wav
+SHA-256-Digest: 9iVb1c6OQgOYD3OrfoAas8vnZm1++fwEIh8IfIYFS8k=
+SHA1-Digest: iGbUgaeTqfGrOHZONIRW1ixz3Y0=
+
+Name: system/xbin/libc_test_static
+SHA-256-Digest: lJ7A4+2uVEZOrZSqTI8nYrDSYzPdF6dW7feFq6/nnvE=
+SHA1-Digest: WvIIHcgCcjHtvY7gI3jEAk/s/h8=
+
+Name: system/audio/langGE/20pct.wav
+SHA-256-Digest: Rgw7dR2mvwGhQL7nEayxh1STamMWB83mS7yDrBqp2Yk=
+SHA1-Digest: R3q4ZQ2L1EU0VKCUZiTAJP7nUgA=
+
+Name: system/lib/modules/hostap.ko
+SHA-256-Digest: ixD0rBQSEdZNB3IftUz0cliJ722qq3fYlxO0iSCHcrE=
+SHA1-Digest: maxVuhMWjKyP7lmUFP7Qr32TYeo=
+
+Name: system/audio/langSP/30pct.wav
+SHA-256-Digest: gduOJiKjZqBM06Di8S9IcGL1Dwn6palYiCG3SFNSVug=
+SHA1-Digest: 6s0yg38cIVGHdYsQ+R9inaQrHY0=
+
+Name: system/audio/sound/offCtrl_end.wav
+SHA-256-Digest: B6MvZ5ys6j2zQywmBw15BH6hqGLv71vHFW8usCLm258=
+SHA1-Digest: m3LgRm50bZ5THTBa7J+olW7x0iU=
+
+Name: system/bin/in_whitelist.sh
+SHA-256-Digest: k6P9VJhFnP+GHSC4xnO4A83XoyCh8IY3+Gfzt/Tuz+g=
+SHA1-Digest: 3Tgmp/bu0DPdOn5iRq5pg/jXDjQ=
+
+Name: system/lib/libcrypto.so
+SHA-256-Digest: Cwn4oArhvWJI4c16xT95fuw0i1Y16n59tnyrkrKBk1s=
+SHA1-Digest: Odfmtojx1sElKwbSd2vDeM/ySUQ=
+
+Name: system/lib/modules/ath6k/cfg80211.ko
+SHA-256-Digest: zUoQiIeMLg6HToQZl1RWSOBvyJw2TFf1quTp89haBvA=
+SHA1-Digest: CZuwl86jdumU5DhdcDWwNpJnkRc=
+
+Name: system/bin/test_wifi_init.sh
+SHA-256-Digest: q6LQsZRgQVcnmvnVnG1n5jeC7vGTIpkIeln/u+5bIAM=
+SHA1-Digest: nHunEdpRiKngyjGxQQFqh1jxMDA=
+
+Name: system/audio/sound/tracker_detecting.wav
+SHA-256-Digest: FDWIbBbibQzo6XQ2ROXyxUulvQzR6/0Q4JxLgeIYGsQ=
+SHA1-Digest: 2cT3Ruh20FylKCke55O2TUhli2E=
+
+Name: system/lib/libopencv_java.so
+SHA-256-Digest: TfhEfmuNN/yLv9n+hkjjp4aT4zm0/ankrKlk4geKo6M=
+SHA1-Digest: eqYg/AniW8C1KY/pdnWtZhX1CrE=
+
+Name: system/xbin/ksminfo
+SHA-256-Digest: WLK1CSIk2uRhFXqdbnwQTTfqTVfR4/ErSiojI1CJLuM=
+SHA1-Digest: VX8FVStvxO9hsCayHzwDNDk6pbk=
+
+Name: system/audio/langSP/50pct.wav
+SHA-256-Digest: WovDcQmLiEYQo/6hdxzYHgl5Zp96x/kVKe4ANVLewlk=
+SHA1-Digest: OELvhnuRsI2wnn+QpkPVMQqz310=
+
+Name: system/bin/set_time.sh
+SHA-256-Digest: IuapsVTW09xXU4JyIHc7wOO3YtiSvaWKBkgsdTff5Jo=
+SHA1-Digest: jgXzs3HfRU5gWBI6HfH0+mG81FY=
+
+Name: system/audio/langFR/30pct.wav
+SHA-256-Digest: lcZ0U727oytC+kifdKSaW9gu8PJDzQGjfw7JyRF5drE=
+SHA1-Digest: 3RHcqBzT/dL1vuBBq2rrRLEzEkk=
+
+Name: system/audio/langFR/40pct.wav
+SHA-256-Digest: 60yejXUo4j81uG+jRLHLRfjlg5XLCYLf24WOJaWhhq0=
+SHA1-Digest: aarc3ljgi5t34tCjGMBuDCZWwYs=
+
+Name: system/audio/langRU/60pct.wav
+SHA-256-Digest: 3nljxqTjBLVZAXMFIT6+2j6bNdQe5USuiZvNZWoOQBo=
+SHA1-Digest: 1RMh6f1fHmXwC6kMIgeoQt4FUlg=
+
+Name: system/lib/libdji_auth.so
+SHA-256-Digest: f87b5FSgnd1X4Cj26c+Z8Q62TsHTy6JBtQnolTad5T0=
+SHA1-Digest: GWV9TdCh/ybkZ6E1vIexgBmY/xo=
+
+Name: system/audio/langEN/90pct.wav
+SHA-256-Digest: kfZnatUaoDF1q+Wsxt918IYSAzumgbH+v+ZYJpCSsDI=
+SHA1-Digest: g2EGfJQ9HM4XyoRKv63T1WRxymo=
+
+Name: system/bin/start_dji_system.sh
+SHA-256-Digest: 3OwhF1O9yno+lacmKen92p8afrwFPkFpRAVBUXRQ5KI=
+SHA1-Digest: cA8AmCs0MEO3Hs+m8oq22v82qnE=
+
+Name: system/audio/langGE/camera_error.wav
+SHA-256-Digest: wLnjb8RrMzAWEuBoVMw+iw5mpp1XlteBvZflHsJQ0fQ=
+SHA1-Digest: bp6EPYia/3kcAjViDJ0XXhsZU04=
+
+Name: system/audio/langGE/70pct.wav
+SHA-256-Digest: VRJB2JDuSRnmqRUEc1Ggcsc6CUhta0zP3kTYv9f3jpg=
+SHA1-Digest: hOlxQ0X5woN12aWuGl4hLUp0Bis=
+
+Name: system/audio/sound/player_dead.wav
+SHA-256-Digest: 5sMqaQB5fqgKX+Pu2N8NKv7g6cxLEmP0p2jPrGN1U2A=
+SHA1-Digest: SvmaL3D5cZArma5q9M4b+0nAr6c=
+
+Name: system/lib/libjpeg_eden.so
+SHA-256-Digest: Dn1BJhxtjfe4IsxuK/X00zvMb0BGcq3faMmNoFLfOWk=
+SHA1-Digest: 7LiX/nXjzIjeRmSo3dnoxgYgwAc=
+
+Name: system/audio/langGE/scan_req.wav
+SHA-256-Digest: K9UMtjPDmHEsUcbUR4WNS53hDzE8LagtmnoTjhioU3c=
+SHA1-Digest: 6GPWNs+s9geVbz/O7m5pYbsit5s=
+
+Name: system/audio/sound/scan_req.wav
+SHA-256-Digest: ew43ykK1YCfiesVI3GTuW9UVFDM7sPSmzp2F6QnjHVI=
+SHA1-Digest: gL2dMFMdClkIWpmoid5Ral3c34s=
+
+Name: system/bin/test_mp_stage.sh
+SHA-256-Digest: ilUPy6EiI/6oRmlxCBFr0lt9Hjs3EC+yL1W0z2VLmf0=
+SHA1-Digest: HcI/ZUUORtjf7rIuH5dIA/Ok2ek=
+
+Name: system/bin/test_cam.sh
+SHA-256-Digest: rsJJ8IsbJAEwnqkFyhdZDzkh1fkp/eL2MO8LUD3JGXE=
+SHA1-Digest: fHwDF3yTRQgRCX6O1WIoyreFFHQ=
+
+Name: system/audio/langJP/80pct.wav
+SHA-256-Digest: 5HGvkaUznbfjZ67lkDCuCuiIifzpFtWZqj9vCGF5ho0=
+SHA1-Digest: nLkLBYbO7oPD/CN9nBynJap47qk=
+
+Name: system/lib/libext4_utils.so
+SHA-256-Digest: JQADjPS36wPDptg/+hkLpoEUrWcc9c+ISXcO401O56Y=
+SHA1-Digest: fQB7HnvxW+ZjamKVp6PS1GR0z7A=
+
+Name: system/audio/sound/media_sound_solmization_1GSharp.wav
+SHA-256-Digest: ZohAWflNfwAGfV31iDHAOgMGj1WD/W+zUkrk/Y65mX4=
+SHA1-Digest: jt7x8GyP4bElUsmaDahQKubZwi0=
+
+Name: system/bin/test_mac_addr.sh
+SHA-256-Digest: /nsV7XTXxzQ/hPjtfc0zWHTGsqFcKxBxQyTOm0qaoMA=
+SHA1-Digest: sFMOos1f0tNttZ/MsGFSzZJxugY=
+
+Name: system/audio/langFR/80pct.wav
+SHA-256-Digest: kq8NJfTHaYICkm1zQf+fHdmZ0wOimv6us9NyFFJBimE=
+SHA1-Digest: WGMN6BGPONRxi57OuSc3Ss1TVXM=
+
+Name: system/audio/sound/media_sound_demo_count_down.wav
+SHA-256-Digest: LHZuYnpYJJW3nD8oSLSarakjWgXWFKONRYUK2P8rKAE=
+SHA1-Digest: aM5ReU2HkNovfl0nXkx4LzzDcII=
+
+Name: system/audio/sound/skill_defence.wav
+SHA-256-Digest: cyGhzPAMg92UzXWo2rgh3u5GZq2mkLzLkPZpz5aY/HM=
+SHA1-Digest: JxOkOQVP+KkfAYLZozD33Mt4Diw=
+
+Name: system/firm/dji_scratch/src/robomaster/user_script_ctrl.py
+SHA-256-Digest: MKXBTe2Ujpe4LleQg2MSQ6IYj7TNbt3IvTB7fvQWk7E=
+SHA1-Digest: KWHgKQueiIWEsMjlxexnBTAqAXU=
+
+Name: system/audio/sound/media_sound_solmization_2C.wav
+SHA-256-Digest: NZZE73pjMZW5lUu8xBwpo1MkIN66/XoUyANVJeo44a8=
+SHA1-Digest: puv/0y8lEGXEViT5U7/9s2leCsM=
+
+Name: system/lib/libbcc.so
+SHA-256-Digest: qwS4lAtt6R7XoNlpQfIUpwYCHqCFV/P13Vg9OdE9+ww=
+SHA1-Digest: hAq7adEr4+68dxTd+3rOi5szZl4=
+
+Name: system/lib/libnl-3.so
+SHA-256-Digest: u4zoCJEnyi4CWzm//SRuyb1pIUCunid+fLc1tumZFCg=
+SHA1-Digest: ouDHqsahq4xBaBJ0eFvbe0dSXss=
+
+Name: system/lib/libduml_osal.so
+SHA-256-Digest: nuPFLb4jt39XrbvLl+LWhmYy3Df1KoV0a50iTP1hSUc=
+SHA1-Digest: 1cPY8Y/VZNIIIMQPMvSoK++6vnM=
+
+Name: system/etc/dhcpcd/dhcpcd-hooks/95-configured
+SHA-256-Digest: OotEqU1geIDPug0uc+MxpTLAwHXzCJhrPwZ17lCaIOI=
+SHA1-Digest: QAJFdK0X2pZSVT8Y8FiXZ4TV09Y=
+
+Name: system/framework/input.jar
+SHA-256-Digest: E0rVACwQZ9HWbobeoBCxXx9Vqtxf1Xl+KMnZsksduyU=
+SHA1-Digest: 6br6kGo7ZsAwmZTBhpzNsUKEZtM=
+
+Name: system/audio/sound/media_sound_solmization_2DSharp.wav
+SHA-256-Digest: /+u89qqvdWWYB+V8pjn4rTAjENVxAVBHjY8PsqP4yY8=
+SHA1-Digest: fzJYkQAxh19BGyV8hZscyURDH8k=
+
+Name: system/lib/libstdc++.so
+SHA-256-Digest: sdVaYrOhYRhTkyRwUjyX+R6ak0VrUC08N8SREgG7FtY=
+SHA1-Digest: 2bWDZkzdNfxPhocRqLHIBo8dfOs=
+
+Name: system/bin/svc
+SHA-256-Digest: 5od3gH6leiCL2Y3ObCCfuGw+bJCD+JxFp1F0q978g/M=
+SHA1-Digest: laWKf0PV0fXkGCVIDLsyLTOEAMc=
+
+Name: system/bin/reboot
+SHA-256-Digest: acgEDDrZN3GKbTRRUavyjh2nI4287IHBNjJ2NUhjWDk=
+SHA1-Digest: NCC6OQKikUwbQDrt9QJnt1JKSe0=
+
+Name: system/etc/wifi/wpa_supplicant.conf
+SHA-256-Digest: PZayDZqPcVu4AMlHqJoZwJ1DiKLoF+YQWUA3tTy3wKk=
+SHA1-Digest: AadHRuzlOS8dZpOBehCiWw2K+l4=
+
+Name: system/audio/langKO/scan_req.wav
+SHA-256-Digest: ArXp0vkpi2KPzlAwMplGrjzkPPx06D5QtklnmmtcTTk=
+SHA1-Digest: LHSpVFH6oDI4tK79K8HV5QC6mx0=
+
+Name: system/lib/libiprouteutil.so
+SHA-256-Digest: nWC77moOsmEVUAoBZT6YU9DzxhYRTB3YzVhBoO2Mvb0=
+SHA1-Digest: w7enWefYi7Avd0JEY1Xb+D2Wx7c=
+
+Name: system/audio/langGE/sys_upgrade_failure.wav
+SHA-256-Digest: uOkxNbEzn7rHwGAlNksIpyjfV+wdHkecFHfi4Yj+4YU=
+SHA1-Digest: VUtivhYnJoHXGnDKw+ToA7pJudY=
+
+Name: system/audio/sound/media_sound_solmization_3B.wav
+SHA-256-Digest: kC+9/pYNigQbZVMxwgqKV7MBsaw/VrRiK9jEeIUELeE=
+SHA1-Digest: tiZzRdEdOJYFLjaIAJsV2erlY70=
+
+Name: system/audio/langEN/camera_error.wav
+SHA-256-Digest: mc+VThIhtQ8+GHuYX+llp7y2y/wPbczS7+1I1JWvFHg=
+SHA1-Digest: 1yAk6vsw97b1RjKZIlXiFkIg23I=
+
+Name: system/audio/sound/ir_gun_shoot.wav
+SHA-256-Digest: u784JLREsYM/39Yh2qKBioQZWiXywTh8FsCHIer5ZXo=
+SHA1-Digest: TNz1hDSQp2ez+wextK+Xkf3sQ2s=
+
+Name: system/lib/libc_extlib.so
+SHA-256-Digest: +Ca6Dfoizo0pxbKiwI99bkreGTFuuz9UjB5TtXTcGZI=
+SHA1-Digest: qzS8wiqUq1dia4DqaZ6eRvahH10=
+
+Name: system/audio/sound/scan_success.wav
+SHA-256-Digest: c2ks5BIcJc/C7yfP77fPGYGR1lHwRIRaaPEz1RclHo4=
+SHA1-Digest: q6jdWpUzLpuOlj7Csq8KKTlEF5g=
+
+Name: system/bin/ash
+SHA-256-Digest: +7Jg0lO0mwPPSffpCLtt/FbwyB8vHH6IB4tkDC1EE2w=
+SHA1-Digest: 0oY93ZsiV/pekip1LE906CsnL2g=
+
+Name: system/lib/libdji_sec.so
+SHA-256-Digest: YVAiNOquc20LFbg4pjZTlyNTnOk3MMBWHX9xg4Mx3rk=
+SHA1-Digest: x6zhh9ZbB+9rd35Cj6DmKzXK/J4=
+
+Name: system/bin/test_ota.sh
+SHA-256-Digest: 1m0AZDe9R9Oyjkk+GtOiYB26/wFLI0NS7DU2e/5Pmao=
+SHA1-Digest: yHlMHw0CEaf0+Z5wBoRxWFMtkrg=
+
+Name: system/audio/langGE/wifi_password_err.wav
+SHA-256-Digest: E1HsX1HMddWqQGoofSxwsoZH0w1BfYqqO3OgfN0Tte8=
+SHA1-Digest: dPf7Pd8KHr8VEDdli4yirF2s45Y=
+
+Name: system/bin/wifi_tx_2g4.sh
+SHA-256-Digest: 7mOR7J4SlwHZyVYZyTCfakV66Wp7VVsV/hJBnRY4TXY=
+SHA1-Digest: H4H0IhgAVllbVb+Ad9pLc9P8Yjo=
+
+Name: system/audio/langCN/qrcode_error.wav
+SHA-256-Digest: 1MQ5Ov0mHZYsdolH9vd6OJSpPqd0IZIIWz1vjcDgk8w=
+SHA1-Digest: RR/E9RfYAaZhBrnJAXCuPwjNFH4=
+
+Name: system/bin/udtperf
+SHA-256-Digest: dwCP1i65sR4LUF2ZT0AfP2ZDiNO7uiAAoroRDAa9D38=
+SHA1-Digest: do0bgR8XqEXqcq9HdWwC1I2dgWU=
+
+Name: system/bin/test_uart
+SHA-256-Digest: YgS0gPCaDbePu5bUkJUHkLFM5d8gkkcxaLztAPmygMA=
+SHA1-Digest: Nqj2XhcKPQDpi1pt71VQ8uyxTb8=
+
+Name: system/bin/lib_test_utils.sh
+SHA-256-Digest: 2GguMt8jQLzejQ6XAg56bSLDK7GI3LGBzsUJuOOHpSQ=
+SHA1-Digest: XOXChtxmN64G0lL1FuprKFYwC/Q=
+
+Name: system/lib/libhardware.so
+SHA-256-Digest: kRn7c15zrDGQl20Abz20dwvDkAFY0gJWo/97XspPkvY=
+SHA1-Digest: BnGnBY6xBpy2qj2+Ycd6o2Y85+o=
+
+Name: system/bin/wifi_tx_5g8.sh
+SHA-256-Digest: RXSG+s31Z0xgLhCWZTrDwmftnyHASJg03FujcDHoBeg=
+SHA1-Digest: 3xdstcGhqv2g5fCK/e2fuEZDzUE=
+
+Name: system/etc/firmware/ath6k/AR6004/hw3.0/utf.bin
+SHA-256-Digest: LdxDrzCSfb61b0egJyOs70zAfWGICwixgUl1BB6Ex1M=
+SHA1-Digest: VtIMGQT4rZbfQa/Sm0qyJ7ctZbo=
+
+Name: system/lib/crtend_so.o
+SHA-256-Digest: i2EyXs1V3KdbosioiDPpFDxq7pMCW4NUWEHVOeTpYTY=
+SHA1-Digest: xiK9Gz7nY/vg5wYtiINba28w/jY=
+
+Name: system/bin/test_uart_xw607.sh
+SHA-256-Digest: t9tcDgKcWmjWl+YkjNz7UvZcmTBzFSkUYE4HhS4NcDk=
+SHA1-Digest: 9st36IWUp3W6obnivcU26PX2SIs=
+
+Name: system/bin/mic_audio
+SHA-256-Digest: Zwd+lBJ66Nz7Gid7byqZoDu9yWnlQYYlMmAiweb98fY=
+SHA1-Digest: rBdqA05ZqGG2ykq40v4jnBPpZBc=
+
+Name: system/bin/showlease
+SHA-256-Digest: w2zkQXhgeIhWLRm6Num703juYwaLfdoax/4iAUA+eAY=
+SHA1-Digest: WBb9czzh3YKkPEtZ9TDKBUmehzo=
+
+Name: system/bin/test_link_xw607.sh
+SHA-256-Digest: 0Pen0+sNtVa5GWhpuFxF+jLdUO15gNii6SeJWhOXzNs=
+SHA1-Digest: b3W2HUOhMU0qNz0w34wYwh8bfNo=
+
+Name: system/audio/langCN/30pct.wav
+SHA-256-Digest: l7i8ARy6sheJVYfheYPbf2MI+ZltdwuVU1H8qUAEgOw=
+SHA1-Digest: 5Q3751vcFmMuBAoFBzyLYRkiCI4=
+
+Name: system/lib/libc.so
+SHA-256-Digest: auf4DMKU0jPH+UHra8vn4rJpxDnaEr0DZff4k1OaUwc=
+SHA1-Digest: +e0783oM7BTXIaU9AUOUaADxEvg=
+
+Name: system/xbin/showmap
+SHA-256-Digest: /eqYcfEACYXU2Jzv0YKF6AyB8uA2TSvmfoD4iNQxidQ=
+SHA1-Digest: /RPrbvOH3kLHL7U4S5uuFgLDnew=
+
+Name: META-INF/com/android/otacert
+SHA-256-Digest: 2zc0biwIoRml6EkvhWzLQE9fXZhpcLSFbCFMq9/ubsk=
+
+Name: system/bin/wifi_art_unmod_tx.sh
+SHA-256-Digest: IYJlnbt3DAUxBpNq+4lh2AgyFJc+NMpvHdzDODZqESU=
+SHA1-Digest: KuxGffPxm5AxS6w3WdPCWbOZYKI=
+
+Name: META-INF/com/android/metadata
+SHA-256-Digest: 6RxcZH5hmZ1W13GUyZilvGa97n1W8pIlCOo5MPkL3Tw=
+SHA1-Digest: 9W8WHslBgXwL2xESx8qz5V2hvBY=
+
+Name: system/lib/libui.so
+SHA-256-Digest: UniebEkp+ni2jY2S8Ks0+RwJog14/m7Cmgp0XzUYQlA=
+SHA1-Digest: nJIq2G6qViBo+I2hbGls59hhniU=
+
+Name: system/bin/test_dmp
+SHA-256-Digest: +Bnr0AbEG1mTGht5I0BM2M+b0YlY7WRotsJe6Y7PYsk=
+SHA1-Digest: FRAXBoRKH0ghJwIJBn+C0Ugf580=
+
+Name: system/lib/libext2_profile.so
+SHA-256-Digest: Ybfsq96GElYm3P/+uJcRSModkQ4hP9A4q9LBoKN8Rqs=
+SHA1-Digest: /cNMc5nFBFdAqBKkR1oWNtBva2E=
+
+Name: system/lib/libgui.so
+SHA-256-Digest: WgKWRS2hhO3f5XL0BSah9bGOPJACgSdRFk4On99KARI=
+SHA1-Digest: EepH7AiKAHOP5HoWivZMWd9jsts=
+
+Name: system/lib/libEGL.so
+SHA-256-Digest: WEr2jtUrgN8iJYB3a7lzM/yhhP2ZIn1JNsU09ZArPr0=
+SHA1-Digest: fjG0WFL+LbSnJQ0vwzN6ke38xdY=
+
+Name: system/audio/langSP/camera_error.wav
+SHA-256-Digest: i8uS8zs3JVk/vsCx+XeLYPO09LM9Ugq6SXKYPgo4UNY=
+SHA1-Digest: bsTn0xAmCOWLEqNoHiWsW2rWIjQ=
+
+Name: system/bin/test_reset.sh
+SHA-256-Digest: EsRMzJxWJo2yo/ocUrCbpYCsOiSx5aPhiRfEFaYxS4M=
+SHA1-Digest: CmXGKNGOv1DPuBCC5NiBYXqMfsA=
+
+Name: system/audio/mic_ahc_open.apu
+SHA-256-Digest: yD53FohCH7zZ4V+bat4JXlXNrok+pbBHvkhSZXedsjQ=
+SHA1-Digest: /WMXgWeD3SLuywjpF3hM744cQck=
+
+Name: system/bin/antenna_switch.sh
+SHA-256-Digest: EOnpp1dE9U3Q6qEX6tBiodDVNpEznIG6s/iNuFkhq98=
+SHA1-Digest: 8tcKJdN/BqXAwttf7eZ6Sj8j+zg=
+
+Name: system/lib/libinput.so
+SHA-256-Digest: 7kwnisAYs5UAU1rslPUEtM6ClBf+yVpRc10w5i+UpcQ=
+SHA1-Digest: L4mUfFxfRsrulObrW5YxhPOWXXc=
+
+Name: system/audio/langCN/90pct.wav
+SHA-256-Digest: 3MEZSPo7kgZq1YHcZDhTOHWxOjkOQ9Tpp6ko7lU+Lm4=
+SHA1-Digest: d4mIOMhENqqVZic3x9oZIpbeFDk=
+
+Name: system/bin/check_1860_state.sh
+SHA-256-Digest: 9jKjGUXoQ8x4fqj7cbHUtfrFzAsWDCLCqBHKUkymTJs=
+SHA1-Digest: 2ANfk5352oLdZ8iYC0OrDFCQ3Lg=
+
+Name: system/bin/secure_debug.sh
+SHA-256-Digest: Cx+wka1n130QiZ2MMU0h2kfbvqKrwzfbdWNVwn9Ye7s=
+SHA1-Digest: 8E2ZZF+6a2UUGGFI1Axf/VpAnks=
+
+Name: system/bin/dji_monitor
+SHA-256-Digest: 5iQHNFGUafH+fMooc2pIQ6AKgU1MpIu5CosmP7v721M=
+SHA1-Digest: PmDtGuzEYwU9RP28gkgtUfrk+aA=
+
+Name: system/bin/gpio_lib.sh
+SHA-256-Digest: 3FrRqGIg6CZOJy9yCaf5rNhDoqmNIoRKcB1OTxc0iGQ=
+SHA1-Digest: tffjuERqkMHEYN7ofNLLZXcuqaA=
+
+Name: system/audio/sound/media_sound_solmization_1A.wav
+SHA-256-Digest: 1pBT4XJtWyX/VhdnNkiKW1nanur8+Ys8VMQn+4BMkSM=
+SHA1-Digest: jRUfsoKXQ702WN/EwgxWU4nzGLg=
+
+Name: system/bin/wifi_alpha2_code.sh
+SHA-256-Digest: 4Uxk4Ja7Vt+IhwGX4yYQ3rFY8RssVHIoYzGL+YNEx4s=
+SHA1-Digest: nDbNdvAGbG9aq7tbAdsQF2LWm28=
+
+Name: dji_scratch/src/robomaster/multi_comm/multi_communication.py
+SHA-256-Digest: PQbE940w6ozeU2TQmEva8HtFTbulQINHaIGzHzMuHwk=
+SHA1-Digest: vG9YchXUb488PYMnWMh5hPuUGqw=
+
+Name: system/firm/dji_scratch/src/robomaster/rm_ctrl.py
+SHA-256-Digest: Atur2FGkzm3YWxa1uzsq7m+KtdT1GrE/yxu0jIGOppE=
+SHA1-Digest: mWm/vhFQPrTrq+pWBIE5xEO2NaM=
+
+Name: system/audio/langKO/wifi_encrypt_err.wav
+SHA-256-Digest: Nnq88B7ZwqMY64v/CMXAECJnuAUoP02wo14/6cGkt/U=
+SHA1-Digest: 2ZnLiDTg9LHoDUuFn2C2crE3BGA=
+
+Name: system/audio/langCN/wifi_encrypt_err.wav
+SHA-256-Digest: tOdu4EDIt1QqWyXnVnkFKGkHAdlVengmlrb4WHoqv+c=
+SHA1-Digest: etAQW9GbBLzsPsweXazPLS658i0=
+
+Name: system/lib/modules/comip_cam.ko
+SHA-256-Digest: JGdU7w5UrUQUHS7wX4599xaz8R3z68E0aD1C5pUsils=
+SHA1-Digest: oKMuenp94+TusilRhZH/VCyGgRg=
+
+Name: system/audio/sound/gun_loaded.wav
+SHA-256-Digest: 2SY+48CJS8LFYu28QIq9PZ7N2mqVobPUaK7WYqqV/Kw=
+SHA1-Digest: d/6ufwAvgyST9F3XnzcavFgupbQ=
+
+Name: dji_scratch/src/robomaster/duss_event_msg.py
+SHA-256-Digest: LP4q6kmXegQ3oqA2piRea20D0NcN3qdgyyaZ5Twvba4=
+SHA1-Digest: Z0FeQuOAO4eh0pcGoHyYll9Jjl8=
+
+Name: system/audio/langSP/commect_req.wav
+SHA-256-Digest: DgZosWVj4KFxHiIl0HLzpF5T99Y/Peuzf8D3h0WROfk=
+SHA1-Digest: 8OFLHhWJec81fQxtM9XwY60Bnyc=
+
+Name: system/bin/quit_offline_liveview.sh
+SHA-256-Digest: 2L4/t8Ftw0VZ+oNgYc0rrL7AL3GJ8noxFiE3kIIw44A=
+SHA1-Digest: pR4XA3Rb4BFfAMs+PYP0WSZnHjk=
+
+Name: system/audio/langGE/sys_upgrade_start.wav
+SHA-256-Digest: AL/45UsJFINiGb9gsxTdUV1OR2VyIdmzYv70QXWqgzo=
+SHA1-Digest: RYc4re/qcRx8+ZQSUTJ0nHv1Tno=
+
+Name: system/lib/libstlport.so
+SHA-256-Digest: t/sD2GvsJfWOdRHRcPbPojLxt+wP5AewcWwBxVRAPac=
+SHA1-Digest: mfyOsUNV7VvB/f97dTCsIHJmTnI=
+
+Name: system/bin/camera-AP-308.cts
+SHA-256-Digest: w1AEiW6PGD5xj5doFDMoT1uyrnPnCERVuoDbNmD0nzQ=
+SHA1-Digest: dNSOFoI0UgJT1wuA29k4JuKoDm4=
+
+Name: system/bin/sdrs_log
+SHA-256-Digest: OwcMyErms0eLQamEq2nXIa5mcjOGTQpGKfqaEN/npD0=
+SHA1-Digest: NPxaGw24+0sNF6L8JnJB3qNO95Q=
+
+Name: system/lib/libpower.so
+SHA-256-Digest: MUZm+7rBNS4quc4yRj5an0rkCxuxKwRUyqdHpGjqQWc=
+SHA1-Digest: XKJRUXi7nryBvCbhoiyS0nHhyx0=
+
+Name: system/etc/mkshrc
+SHA-256-Digest: FDWyWP5X1urUMVlKumUw+caVmdxXHTfTjPIFdg+4dmU=
+SHA1-Digest: ghuZ8XD7Z0Xy9NDvQwHMwTHiKkI=
+
+Name: system/audio/langCN/40pct.wav
+SHA-256-Digest: xj1ke5/uHUunMTQboXCWCSRG9EXGC2LUF6Auw70chFU=
+SHA1-Digest: 3UWkB9tm2NX+X6fN5Ke61TMlbrM=
+
+Name: system/audio/langKR/sta_mode.wav
+SHA-256-Digest: rC3B7V1342gweXTkk3lcCrO9o6Y/QeczUSci0Y/PhRM=
+SHA1-Digest: QrACAP0llWXaDqhXTxXzscijUcE=
+
+Name: system/etc/wifi/p2p_supplicant.conf
+SHA-256-Digest: J1u1viTnlIgdatfadgrYOgKdFzEO6dhzj91RLpaoAgQ=
+SHA1-Digest: AZGLg5ASDOxYQI398k9GQRp6iiI=
+
+Name: system/etc/hosts
+SHA-256-Digest: mGxeHeYO1/u+UBWY4WPnZDOectn+kPuCM6DzjtKbdrQ=
+SHA1-Digest: qoLbiBHBDHEvqhMNitAGjBu/De8=
+
+Name: system/bin/power_off_for_runner.sh
+SHA-256-Digest: B9j0CsC1HxQmTYxFcb72hVbYlpT3fXvpMhVN8RMU8GM=
+SHA1-Digest: YUJTeVN3y5r905d6BD1dNEJDgL4=
+
+Name: system/lib/libcompiler_rt.so
+SHA-256-Digest: SiFi7EEV3+lo7BFmnR8y61qNHGdiHgfmAxFiDQAPsRA=
+SHA1-Digest: tuXxwJ/FBuA5SumqyPxGPkT7ARg=
+
+Name: system/bin/dji_vision
+SHA-256-Digest: UZE5nglDslSH6U5hzPfNTC12HFqjf8EWVmBGtSmzPj8=
+SHA1-Digest: 7JunJ91e0BeduGKcmtTpT8YuKXM=
+
+Name: system/audio/sound/game_faild.wav
+SHA-256-Digest: MtEy5FkUd8fMDzfvLvMXRQeVIG+/vXlUQyfzQrDNHEM=
+SHA1-Digest: xckJZ2gH4MsYqyC1vDDdTExovJY=
+
+Name: system/bin/wifi_load_modules.sh
+SHA-256-Digest: quSuy+nvw3VT4RiX4VMDXdjWI2jEEunM8dlAYHa+Bg0=
+SHA1-Digest: Udo5S5eUs1lS82quV0rx56bhJmQ=
+
+Name: system/xbin/showslab
+SHA-256-Digest: zN5mgMMNIMuWvJWDLRZiOzmeES++Khw/FkyOEjK00xg=
+SHA1-Digest: /sMEVJuUud8gT6nNUrH4zyEXLEU=
+
+Name: system/audio/langCN/20pct.wav
+SHA-256-Digest: DrygwJqWnuji64u8EW538Hx+7GLz5+JJoSn/9AJsvNw=
+SHA1-Digest: ZSI3gzEgm/a8CMy29idLIwzILMU=
+
+Name: system/lib/libjnigraphics.so
+SHA-256-Digest: KPyim5zrCv2g2ATMkv8dgPnqar0aN/smDlsgbZ7tYwk=
+SHA1-Digest: LV3v3DM6HvOAKeSg+F//tGtYdgc=
+
+Name: system/lib/libsonivox.so
+SHA-256-Digest: t72yfB4ep5EQcmavjHpunhsYQ2SFDX+mzrMJyCTaDYg=
+SHA1-Digest: rtKeWelE/jEn8TZUwCmIxCg+qJY=
+
+Name: system/audio/langEN/wifi_settings_reset.wav
+SHA-256-Digest: 9eSVT0YRnU4Jf5KyFEryap4EWzWs4HN3YS5w62iQOEw=
+SHA1-Digest: KwYrVS3/uIDXCnyYktByU5mHe6c=
+
+Name: system/lib/libstagefright_foundation.so
+SHA-256-Digest: 0oGweWiY+chUwXOgIG2vk6gyyqZ66QR+F9jZpK3SbnU=
+SHA1-Digest: F6pXQFH+GaWebkPn5hNKD4CP6FM=
+
+Name: system/lib/modules/ath6k/ath6kl_usb.ko
+SHA-256-Digest: joTYuUWF/zoKw8JJoAJBzAWqYLGnggOqS0ZF08o9qaM=
+SHA1-Digest: ZTEtc2a0ji5xHv6jsLgE/7OAHJM=
+
+Name: system/audio/langGE/10pct.wav
+SHA-256-Digest: 6/Yvsso6PS7gNKNMew+2OvwxVfk+ya1i2AbJpQsiuKw=
+SHA1-Digest: E4n1HuABwwLvvzeseiZkl36e7UA=
+
+Name: system/lib/libsysutils.so
+SHA-256-Digest: bwjXuqIfj7r/FkiDZ7vyfx8FEeZq+IEU2yGJ2Pf4yio=
+SHA1-Digest: QKvjIfspd3pJ62QmAJ5KVmTtor4=
+
+Name: system/firm/dji_scratch/src/robomaster/rm_socket.py
+SHA-256-Digest: u/eNhO0l8hYowe5ue6K7Tadp19ALryyfTLEhd2v0wG8=
+SHA1-Digest: fPOA2La/Q+9teqsFl85/qaNpqSY=
+
+Name: system/lib/libgcc_s.so.1
+SHA-256-Digest: 3/+8f+SaBDMsvMjQ1LbiOFuehBVzdyb++cFTm5h1L1w=
+SHA1-Digest: cviLzmFPHBFfBMhV5uZETFrmkEg=
+
+Name: system/audio/langCN/scan_req.wav
+SHA-256-Digest: wvOukMOsnBydlrC1EIpWm+MzMKJf7Nb7wUftz+riTdo=
+SHA1-Digest: Bq7pp7H5pJb0aMap89hzeGXFiaI=
+
+Name: dji_scratch/src/robomaster/custom_ui/widget_define.py
+SHA-256-Digest: ycbD3UI6AfiAUz6iRO8uIsKGXEzCSrHQH1Ac0YLSJCs=
+SHA1-Digest: EX5BG6vJDvnUoVQvncDA8QekmCs=
+
+Name: system/xbin/sqlite3
+SHA-256-Digest: stT8eKY1UkO+9PUjFxeVdbE/3nQYtQu3339OZY8cIxc=
+SHA1-Digest: mcjr18XMNI/ZKt5a2ux7YGaZmuA=
+
+Name: system/bin/dji_sw_uav
+SHA-256-Digest: 7Vo50YjUjYR7JHD02qxrLedA/bK1rSz72q4eK5vqYAw=
+SHA1-Digest: ChNMMcjxCJIi40yTcD/LdHRWFg0=
+
+Name: system/audio/langFR/60pct.wav
+SHA-256-Digest: W3tX172G5gW7cXfbAACh2v7nWIo7zvQkz4mTFR2Y4nU=
+SHA1-Digest: 6sWZ0lFfx47ksbz+HlAPtBm4Y48=
+
+Name: system/audio/langEN/50pct.wav
+SHA-256-Digest: 951AUWigNTUsrD9v3/Qzz7SA7qsVoLTnITKuzcvAt+8=
+SHA1-Digest: YIJIh2Kg0Y93KO9Rj8TambuwUsA=
+
+Name: system/lib/libduml_dsocket.so
+SHA-256-Digest: uTAnYJog/3xJrtGS6f0uQv2RA8sZqEXi6OXL5bDgWEU=
+SHA1-Digest: UwOGZG4IqmJ5KmBlKBuOlNO0ARs=
+
+Name: system/audio/langSP/sys_upgrade_start.wav
+SHA-256-Digest: GINP0hh5LoxFN+nBow4Ez26S9PesJb1s5sjyZAgdLWU=
+SHA1-Digest: 6wMj4zioYGbmtVyGFqhcMLcYn5k=
+
+Name: system/bin/dji_amt_board
+SHA-256-Digest: 5fii+pH6d6Gop/pSYK3hu2AFUHaakXakNZTEUuCEm/c=
+SHA1-Digest: 92stIyRResy+5q8RRMnUf2OwvSU=
+
+Name: system/xbin/tcpdump
+SHA-256-Digest: cTTdPTFSoVn2wTFRnmKNQjJXmg5iaPSWZk1IU7qCfY8=
+SHA1-Digest: jVOw9jWX1UYtYLhAcZbP++BhgYk=
+
+Name: dji_scratch/src/robomaster/duml_crc.py
+SHA-256-Digest: gWrFp4NzbbBcEyH4rC8IBt3CY+zYhOhY7tiqMqtqlR4=
+SHA1-Digest: pencGhFNNodTHy7RrQvGOfd7g+g=
+
+Name: system/audio/langCN/sys_upgrade_start.wav
+SHA-256-Digest: 24KQONjWZPo2sYijKsUEjFSMEssgN3SvQBtmV+uRY00=
+SHA1-Digest: 1T9DCdavD0wfQuyzSc4Uqqqg53s=
+
+Name: system/audio/sound/media_sound_solmization_1C.wav
+SHA-256-Digest: n+j83aQAlIQ7yEaA8asgr1JPDUWnQirMz1Yetv60S04=
+SHA1-Digest: TCFCdIdK664josXP2ioE9yUUuJ0=
+
+Name: dji_scratch/src/robomaster/rm_socket.py
+SHA-256-Digest: u/eNhO0l8hYowe5ue6K7Tadp19ALryyfTLEhd2v0wG8=
+SHA1-Digest: fPOA2La/Q+9teqsFl85/qaNpqSY=
+
+Name: system/audio/langFR/camera_error.wav
+SHA-256-Digest: XwBfL6PNzdVxHNRkwTy8hEP9v55rTFtc69THYzOThZQ=
+SHA1-Digest: POe5DfDWqr0b1K64qUC6Z9n3taw=
+
+Name: system/audio/langFR/sys_upgrade_failure.wav
+SHA-256-Digest: qMFgHxV967jFW7//1VY5oVUYuAYWWsRbdwJb9LWfe+0=
+SHA1-Digest: t+t0bGeLSAw3EFda1G1DnuyqIEI=
+
+Name: system/usr/share/bmd/RFFstd_501.bmd
+SHA-256-Digest: lmcH/dfoUCEC/E3jqrDT/lao7uiWzXQb6wsFalhraLo=
+SHA1-Digest: 0k98ukIhHL0h2zs4tRS2FMidCtE=
+
+Name: system/audio/langCN/sys_upgrade_failure.wav
+SHA-256-Digest: pc7wfzTleDjDaJBBRb8VjI+JoZvDWTAt8ncaWdCQjZ0=
+SHA1-Digest: /oTr04Z67UWpMgvle24r++HOS+g=
+
+Name: system/audio/sound/sleeping.wav
+SHA-256-Digest: 7QwNU+H+eVBRfrWCO6sMfrhO5p85q+U5Oy7kUhuJhQg=
+SHA1-Digest: mIZMFifIyk8G+0fxtm8gjFoMyaQ=
+
+Name: system/bin/athwifi_ap.sh
+SHA-256-Digest: lzKZMWM5Vkv/7JAq7OxIj4ew4NI4Px0wyVzhU5Kn4Ts=
+SHA1-Digest: kexPm3s6me5bSpsw+mnzCZASVBE=
+
+Name: system/audio/langJP/sys_upgrade_success.wav
+SHA-256-Digest: VJq9n45rbhW/oMlPS7tonqO9wkPw1yBCPazJm8q/Ylo=
+SHA1-Digest: oOSW0fzR+vndkzZ2bBlU8sItBC8=
+
+Name: system/audio/sound/sys_module.wav
+SHA-256-Digest: l2WeP+xTBT8w8cVZExtJBO0TWMYqCJsgNo8ivwXlQpE=
+SHA1-Digest: r0gQyOwCSUHOFwWLUspbRttRcfM=
+
+Name: system/lib/libext2_e2p.so
+SHA-256-Digest: EhU5W8/QJO46XyElzhMLkBI1Z+OlWimIdGREkjvlS3c=
+SHA1-Digest: 9J3NDVBep7vI8t9CjdVFMoHuwb4=
+
+Name: system/audio/sound/media_sound_solmization_1CSharp.wav
+SHA-256-Digest: G2YRrjl8x2Q5xa3r0CTaa6PGxjIj3CxwGkHiIVScY/w=
+SHA1-Digest: YmLUs4eBkDoM7TeLWCIONuMdGto=
+
+Name: system/bin/monkey
+SHA-256-Digest: lWIZHSiF8vGqkBI/liWK8I0N4oKY3O1caXGaMJFBm9c=
+SHA1-Digest: n6hOeaWcDYXtOM/S/BuElL10hfQ=
+
+Name: system/firm/dji_scratch/src/robomaster/rm_builtins.py
+SHA-256-Digest: tm/QUpa2st68kDa5KFmI7W0hYjWhW108oIqVSKVzdOE=
+SHA1-Digest: bMAts5n/DLxVXCbgXotYuvuVAss=
+
+Name: system/bin/env
+SHA-256-Digest: T2uUpenGmYfJwtZ7UIvjnnf9r6nuuar2m34dhVoHzhA=
+SHA1-Digest: dqe4xOpvXUpvw58tnLXDvzbe9ag=
+
+Name: system/bin/wifi_profiled_debug.sh
+SHA-256-Digest: xcE6P5l2wARgae7ZCwXar/AFuKOdD19TDq04Pdc3IAA=
+SHA1-Digest: E7RLver0SFOsLJ09CGcLTLu1C1M=
+
+Name: system/bin/lib_test_stress.sh
+SHA-256-Digest: 7Wm8ihD6Ah9V/qw42gLjs1O/dtP4kIiEQgJTOJKjHFs=
+SHA1-Digest: iIhQZZJrtjjmw3Rvr4uiUxpLf/M=
+
+Name: system/audio/langSP/80pct.wav
+SHA-256-Digest: ark+6Gg5IjMnZCJtSQEF5WYni1rcxzwtgzyIeUJ1QfY=
+SHA1-Digest: 9LU6w9WS8vAkzfNsrZWRiqh5jSA=
+
+Name: system/audio/langJP/connect_req.wav
+SHA-256-Digest: YQ/sPo/GroBdv0zpb+/UcuNvwMBNOfln7bqpEVsy/XM=
+SHA1-Digest: QuFPbHtKpjXuDLWNxXhDabI09a8=
+
+Name: system/etc/firmware/rtlbt/rtlbt_config
+SHA-256-Digest: EP5p+2rvRiE+yL4bLDvpycKd6YjzPmuNd2sCXHuFgOE=
+SHA1-Digest: mlU6RrW8a8QficJN5eUWyNB4vi0=
+
+Name: system/audio/sound/freq_sweep.wav
+SHA-256-Digest: C/bHhSjIoyUYOX1uNhakdH8pTE3A2m3vVpbkkoX28BM=
+SHA1-Digest: Cyg6VsgVNOvpq0tbe+vHtC3xFIg=
+
+Name: system/audio/langSP/40pct.wav
+SHA-256-Digest: hTiotfDaXoYN73kUfpbX4RJnrhn/iM0LV6jj+iX4FrY=
+SHA1-Digest: 7voit9m4RtfHs8dDdFXOq3ZyZi4=
+
+Name: system/audio/langRU/40pct.wav
+SHA-256-Digest: B1ApYgdci1jGdNBxb3R3LtkVlxs0DexxouVZQvTlK0g=
+SHA1-Digest: DJP1rXMYkpr+A7RxNWGCYCnCB6o=
+
+Name: system/bin/adb_en.sh
+SHA-256-Digest: HnBS4t0apKSMVufZb29Vw6C3J7KXh7RO/EuXZem8yII=
+SHA1-Digest: aoiLPDGY+qULbrUMOi3bW6zbicE=
+
+Name: system/bin/config_soc_pwm0_for_xw607.sh
+SHA-256-Digest: dsvB8NAoROoo7fyz6mRgDGWzHOGqA5eDeOqbJmMww+A=
+SHA1-Digest: f3pyF5OvZ/G+UHN8/Rt/0jhDL8s=
+
+Name: system/bin/wl_link_judge.sh
+SHA-256-Digest: lSP9d62HTe8ZLw80eFNm6BlPxJ9824/djmtyIv3DxIk=
+SHA1-Digest: G3OKPhiPtc92f1zQCjUgLFVoY9A=
+
+Name: system/firm/dji_scratch/src/robomaster/custom_ui/widget_base.py
+SHA-256-Digest: fSUuvN5VyPPv79JHctyULnI65gJ+vLxZZ+kYdXs87+k=
+SHA1-Digest: CcQBgcWdnrIEzfGmPMgrguXvkCo=
+
+Name: system/bin/dji_sys
+SHA-256-Digest: g7VIqCcLs0sTlL/GMjuKQyL3lJSrgpAEuQj+/wZApTI=
+SHA1-Digest: wAPMLedCAZNWP8R+aBP3E4pllCU=
+
+Name: system/xbin/librank
+SHA-256-Digest: 13wF2GMObAqcPiHx2A2OQ9JKjCwDCbpRRKq5nkAR03I=
+SHA1-Digest: blzbdKz7mpJqCOxv+/EeBoX4E7I=
+
+Name: system/xbin/su
+SHA-256-Digest: iEjoOxc+o6FgbxwAGpYRX+Y/5hlsdnV8U6VglQHOY2w=
+SHA1-Digest: YlagWyIMAGuynC8vZUQRbT8urpI=
+
+Name: system/bin/logcat
+SHA-256-Digest: dhj3o2FySIhsVRIdGODBehXhlDWqF5tzNSX+s5H2XM8=
+SHA1-Digest: XUFR0dpOqzglMFJ0SePRKRfDS8E=
+
+Name: system/audio/sound/media_sound_demo_recognize_success.wav
+SHA-256-Digest: Ii5Fz8O8EK8NatTDDSDxpUBe1J5xWdgdTa01h+nPVpk=
+SHA1-Digest: yh1GQ15pbym0JC3xapI3Xq0aHBI=
+
+Name: system/etc/dhcpcd/dhcpcd-run-hooks
+SHA-256-Digest: +EJqCmuYl9ac8xzJsTs1A98Xz9CvwqYSyc+JFOrPF/E=
+SHA1-Digest: 45jhBTsJr35CEQZApn9fjYeWTYA=
+
+Name: system/lib/libon2_stagefrighthw.so
+SHA-256-Digest: HwIIOD10q8gDO5lsopBOQ45/XThm9dIkTT3a4k2lKi8=
+SHA1-Digest: U0nwpKiCZf28+SBaSjeLEETN5+w=
+
+Name: system/audio/langCN/connect_req.wav
+SHA-256-Digest: bu2UV67kOkWnPTlhYTotDzZ49xzZIyn/5CyLl/bjMiQ=
+SHA1-Digest: ergEgp5q/9wICsKZFHL7VkH/tTc=
+
+Name: system/bin/modem_info.sh
+SHA-256-Digest: dS8XtaLlvgrkRQ7gvcTh6chDPdMXcGPZiOYW1hjWK5A=
+SHA1-Digest: rwAH9m9i28l3M9qSFwqkTcVexLk=
+
+Name: system/audio/sound/video_start.wav
+SHA-256-Digest: UQMcHb0FRzHWrY4NedC1yNiAxR9kGQJDS7FQqSEN+JA=
+SHA1-Digest: +G/QEcsC92d2q5MI3k6ua6OQ3Cw=
+
+Name: system/lib/libcutils.so
+SHA-256-Digest: Sag2ZFa0/1YQkkrq8FIuW3tMUI24frISKkgY/nx87w4=
+SHA1-Digest: FoRm8MBNiWPL9jePU1JQzDCR5MA=
+
+Name: system/firm/dji_scratch/lib/script_manage.py
+SHA-256-Digest: +ediKkOuCUvPky+M/aN8Q19+7Hp5fTfmtiNrghXwxbM=
+SHA1-Digest: gB0IaanUQtkCj1j/U5ddMfNbkg8=
+
+Name: system/audio/langKO/sys_upgrade_failure.wav
+SHA-256-Digest: /TFKLpTMA026tCCYMgnkPrOd3i5Pbg2idGoEQHmMXoM=
+SHA1-Digest: 8tIVJ6obJXG2AVxPI5YskNR/o3k=
+
+Name: system/xbin/libc_test
+SHA-256-Digest: uY0Et4tJM20rTiWxsiAwu0tSy5fdjxJyogC5tf9fZJk=
+SHA1-Digest: CeKCebVLRlYI8mWCvXe4sjMLkd0=
+
+Name: system/bin/stdbuf
+SHA-256-Digest: fmzwwdQDM09HdA/ywQUX6BLQ1ew84zOS83WkC8wBEBQ=
+SHA1-Digest: 7v26ZOZO6LbO8wtnLJmReebyHXY=
+
+Name: system/bin/dumpstate
+SHA-256-Digest: UBeNJsu1y1fDjSjs24gwQgT5MdtTpeZrKXd6x7XyjBs=
+SHA1-Digest: AhuFfiaTSdPntHEG1ePj2pzMtHc=
+
+Name: dji_scratch/src/robomaster/rm_module.py
+SHA-256-Digest: fbHTqcaOrInMCtHVLM3OMZXhwhKO+aiGbxRs6+Yf9yw=
+SHA1-Digest: GxyD5Sf2CHlH0NdDppqyDNcOkk8=
+
+Name: system/bin/part_check.sh
+SHA-256-Digest: xJy8BoKR3Z/EOUHyf4j5X3kdUWyjxcxj6i30Cw2kd6Y=
+SHA1-Digest: PjSdnem3kNg5oBT4gsi+Ql+fZAg=
+
+Name: system/audio/langSP/qrcode_error.wav
+SHA-256-Digest: aZwX7yAQCNXKnUP4Pz+GydUUHTi68QPKHh0SBtdNapA=
+SHA1-Digest: wgF/LHPGGWNnQ7jJ76trCVofxP4=
+
+Name: system/audio/sound/media_sound_solmization_3A.wav
+SHA-256-Digest: ZK6I9dVtJ79kZVdXzRN6cwqswJptmdmUkShK6JD7zCY=
+SHA1-Digest: m/CFZF3RnOG/VwmrscYRLLQPuag=
+
+Name: system/xbin/cpustats
+SHA-256-Digest: Yu0+DWRggrUU+oVMLqvEY5jmovv2dzTRl5eF7JTxdU8=
+SHA1-Digest: iyM8SW1HAS7Yg/d7rHwOoU0YsO4=
+
+Name: system/bin/test_wifi_cali.sh
+SHA-256-Digest: xACTGpPU54tzY+Nuzw/bG4sB3AhaKMRKUI4aPOk+U9g=
+SHA1-Digest: Zx/ZkbmKp6j5iUw0vi/ntQUnz6E=
+
+Name: system/bin/rtwpriv
+SHA-256-Digest: L2Bwzz2LchnsCHlM9UFMpLCowiRgv003bEcBMBqrviI=
+SHA1-Digest: BPdv8JwwM99yk8BfbuC6nQlKYtc=
+
+Name: system/audio/langGE/sys_upgrade_success.wav
+SHA-256-Digest: VEGRPGCEvvGTIlndaPrf1kCX2CGGaf6w3eUq62Co8/o=
+SHA1-Digest: 33MEOYtT9Rp3LwRdMQ7d89wcBiY=
+
+Name: system/bin/wifi_art_tx.sh
+SHA-256-Digest: 6K1EFoww8ofUENVYLygVHWu34q5vFgG0opI2SYikWE4=
+SHA1-Digest: 9L65xrkF5PhKwSGQW8RBwDtyzhM=
+
+Name: system/bin/wpa_supplicant
+SHA-256-Digest: OrnflGFuvRU3oW3D34d7k2RKYhhRPyoBqV2HMnMVT/I=
+SHA1-Digest: Kga+HjCoevhJqKOsoXsuHaCiaP0=
+
+Name: system/audio/sound/media_sound_solmization_3DSharp.wav
+SHA-256-Digest: vLXfT/bEWyL21WxvGhqDzxVFXMNFhPOF1ZZvHlmuW+o=
+SHA1-Digest: UBH3OX246A4unywne7sDHVinS+g=
+
+Name: system/bin/set_test_result.sh
+SHA-256-Digest: iN/wiqKVQK5oqF/GGRy61Np+DqVqXqwsMxCYuFIN9uI=
+SHA1-Digest: BBQoJ3w9Z0SRorK6vpJfraoGIu4=
+
+Name: system/bin/dji_chkotp
+SHA-256-Digest: ByfwhiCIT2mnkd+VBl7ocTe+6wauY+EREMbJrnaxJcM=
+SHA1-Digest: R9/I0Hhm9y899jYoHf72yXXYyag=
+
+Name: system/lib/libsparse.so
+SHA-256-Digest: WY2BCFrv7PEoR6U0v55YKdzHwfaaXItihymDhCnqXBY=
+SHA1-Digest: Mu99XQvS1I1fOD9tGF/LLSxApSg=
+
+Name: system/bin/setup_usb_serial.sh
+SHA-256-Digest: WZyxgneDw6Pj+/Mk7DnRl8CgEgrEZw11+RMfj8EJSmw=
+SHA1-Digest: 6cr5PnHh6iq3TXlVaMwAL0i5t/0=
+
+Name: system/bin/test_cam_xw607.sh
+SHA-256-Digest: w7roRYMDbGWJAcynR7EljvFAwbGF6K0IQgA7DstxGvY=
+SHA1-Digest: tLHca2OeSMMmAJSskNR+rGhAMFQ=
+
+Name: system/audio/sound/go_back.wav
+SHA-256-Digest: zYUd/26UcNF5bYuhz2r2IU0Mzbk1lAMmUj3L+CGLg44=
+SHA1-Digest: FKUlC9kQ7STsVnxO4++ZZ6D1l30=
+
+Name: system/audio/sound/media_sound_solmization_2B.wav
+SHA-256-Digest: 06vahrx/FD2vzEdvXg22eLim+2PMporULOdZOol/VkE=
+SHA1-Digest: aIXz0+RSGW7d8aHDrp3Jljv2E/0=
+
+Name: system/bin/test_vision
+SHA-256-Digest: xQXeLWpox98Sfrq34cP9ozkLHzedRSdNPkHeKtVQUgs=
+SHA1-Digest: 90J8jC+vpP4Q1pzX3dR9DEncRgM=
+
+Name: system/bin/dji_mb_parser
+SHA-256-Digest: N9Hfg7VIpoA8/jGxfVudwuoPX3Ho1o2rFOK/Z2xroQc=
+SHA1-Digest: Dv4Afv11iBGcYRkuu0usBYPYd3I=
+
+Name: system/xbin/oprofiled
+SHA-256-Digest: sv5geqv/9ga+szKwL+0kYz91fFhjnQ9t/4nurHGxywk=
+SHA1-Digest: M3v0Hy/1yOnllksv1lhseYlOHIk=
+
+Name: system/lib/libbinder.so
+SHA-256-Digest: MbgnoEeN7AFda2PfNME7TfdBV1wfJJ23lw0P/hkiNAY=
+SHA1-Digest: dA3ODg3dVjaJpo6KdvjhTK/g6SY=
+
+Name: system/bin/ureg_test
+SHA-256-Digest: JK/jM1+pI+MkngkURG0u0AbdOIpRS8DaXNSeQhV5lBw=
+SHA1-Digest: DnjsMfpcLjVvIf+vZLK/UEDRCH4=
+
+Name: system/lib/libLLVM.so
+SHA-256-Digest: izxz/9yFi17ciFUiY5eMqZk0WNzbdiKhzPBYbtBGXGs=
+SHA1-Digest: M0vrV2tNg1VUl40xF9Li7EpMJ8o=
+
+Name: system/lib/libnetutils.so
+SHA-256-Digest: WhFPWgnMdwL0rtLVuNI/zMz6LDJDdgzayMQh5mhu2uo=
+SHA1-Digest: DAf6q0tykUGahOd7pq5g3TB7fUY=
+
+Name: system/lib/libOMX.hantro.81x0.image.decoder.so
+SHA-256-Digest: GMXtPByrhFPR87quW7meWoBxn6LXMUH/b1RTTyr3L7s=
+SHA1-Digest: 2lsfeby2FPiOO48pKbjdmnBFuI8=
+
+Name: dji_scratch/src/robomaster/rm_builtins.py
+SHA-256-Digest: tm/QUpa2st68kDa5KFmI7W0hYjWhW108oIqVSKVzdOE=
+SHA1-Digest: bMAts5n/DLxVXCbgXotYuvuVAss=
+
+Name: system/audio/sound/engine_start.wav
+SHA-256-Digest: k0r163kFqoeepf77JAb81EmJkq93HSMiUqVP690YfOw=
+SHA1-Digest: WTqJezhZtUNcGWWOR3PaF2e2T3Y=
+
+Name: system/audio/langCN/10pct.wav
+SHA-256-Digest: Kq03E7jk0Q9w0HHd2nNsnSFeOCYxCFaT3tDWRbHrLvA=
+SHA1-Digest: UbYEHevjIos402051gldS3gf09Y=
+
+Name: system/audio/langSP/20pct.wav
+SHA-256-Digest: z7aFEboH/oidzEcPuozMfcKxfxJGVzuhepb8m3uNxgo=
+SHA1-Digest: I6pwXITcUBZ2QJ2d7gd/87rbWbs=
+
+Name: system/bin/check_i2c_link.sh
+SHA-256-Digest: aAFeCfd2xVWJ/ilxR8kb/iieOYabsaMeXDyGzN9fksY=
+SHA1-Digest: byLTmSYJgL5qmPZO1V7dfegeVJk=
+
+Name: system/bin/test_can_int.sh
+SHA-256-Digest: ebr5WDCRrjKv7YtPvJrlTqHhR1D4Kt8k0kLoTajvxYk=
+SHA1-Digest: opn1Y+avD9ojilxVmyRAR9Skrds=
+
+Name: system/bin/artagent
+SHA-256-Digest: +i69ATgyEtOAviqrTY3KLfa5sBctbCcNrDJRoxoBhT4=
+SHA1-Digest: uxCRyOMCxvwfbKjqm7r2x5E44AM=
+
+Name: system/bin/test_thermal.sh
+SHA-256-Digest: 4+7YKfQHfo9tAQAfrsS88DJ7zsEGDDQAQHPf7r+TiAQ=
+SHA1-Digest: mEv2O6mjZZ1xsK/Ebq7kWbrPemw=
+
+Name: system/bin/test_cp_reset.sh
+SHA-256-Digest: SyRsSAomObv9df0x9Jb3BC773qM739zWuf/tMlQfoJg=
+SHA1-Digest: KNP6u0mu2fn6FlSgkjYqaDAcNrM=
+
+Name: system/bin/aging_test_board.sh
+SHA-256-Digest: Rym+GvpzzZoEZNM0PvDIVDhrZv3xUUYRw24NKp6BzSo=
+SHA1-Digest: NsIi4TGEhtMDK9ReILhZ0B9emNg=
+
+Name: system/lib/libduml_databuffer.so
+SHA-256-Digest: wLy6LcUyDxvQyqxgUZVrUdPb5d6GF/SMtHmEziG5+Fs=
+SHA1-Digest: jzAfxGvMzqudml+ifyzMR6v1gfE=
+
+Name: system/bin/dji_camera
+SHA-256-Digest: LvwltpYGSnRK3YAGm6EjbyNT60mCxmHXKZ69/2Ev5E0=
+SHA1-Digest: eAYXlCnAZN/B/7vpbkAkbQAH/qo=
+
+Name: system/lib/libnativehelper.so
+SHA-256-Digest: iV0r3cLoFYQHoqEWVvD7c2EEpd66e1Pa9xsurzThK2k=
+SHA1-Digest: vIni5Twy1R1ebOgw3RI2/IJTPAo=
+
+Name: system/bin/service
+SHA-256-Digest: /lq/VaBr0uPRg838ayW6YRL6ehrxQ5wokTmOBza4stg=
+SHA1-Digest: xtq6lDqOmg87n6h1ScVBBy4C8ko=
+
+Name: system/bin/otp_flag.sh
+SHA-256-Digest: fJ+p1nLHweyVPT+FYMAwQQ9MGSshXZXuMUJVJTQSQB4=
+SHA1-Digest: 0YKzGfg15biysKyK+N259IgfIdw=
+
+Name: system/bin/count_aver.sh
+SHA-256-Digest: F9XqMSb99sCvFZJWu8QwmOKfOKfG4SSNye19gaIsNpI=
+SHA1-Digest: nRoV853g0GFphlRrOSBNpd6Jv3I=
+
+Name: system/bin/dji_derivekey
+SHA-256-Digest: jrTBvDo1bndg3Rt1nc4L6Vv2q+KWkBLfYJ7fbOY6EBM=
+SHA1-Digest: HaYZIfn0tx4LGCJ7Ve6NKbljMxY=
+
+Name: system/audio/sound/step.wav
+SHA-256-Digest: Lt+LJwYZjAgPx5umrGQWrinmw6dypgDCqVs+6S87PnQ=
+SHA1-Digest: d00Ei2ZSsSuhru7MAcp1rbXqMA4=
+
+Name: system/bin/test_mem.sh
+SHA-256-Digest: lgxgQsAiIwOoRrh4gsBljW0u6QP+Qf8Fh9ZW22UGoPY=
+SHA1-Digest: /6dY1z/+eC7CJVs5iBXWojYtRhc=
+
+Name: system/bin/iperf
+SHA-256-Digest: GlXhekATBGVyY8yrzCgIxjEQ1h0H7cKQ7/pJrjlb17k=
+SHA1-Digest: wUEMJnfl9hVzIA2QcLZs7lwlHjA=
+
+Name: system/audio/sound/media_sound_solmization_3F.wav
+SHA-256-Digest: sMef2TBoc0r/f+VXa1VdH+HdQL1C6Iz+Ur34/C5NBkA=
+SHA1-Digest: GBD8mW3oyhyummbpqEwR/hbtn9k=
+
+Name: system/bin/test_keys_xw607.sh
+SHA-256-Digest: xrjisdzSdpPn8SZUxrkFLzeJu1/Q2ECaN7OssDmsSL8=
+SHA1-Digest: q50J/23zbWfEk7JoS6G4jpdyFjE=
+
+Name: system/bin/usbmuxd
+SHA-256-Digest: eKPrmKpcejm86s777/QtgaIysHxwvJf7GLpRqTs5pqM=
+SHA1-Digest: EknOSlpd6afYkwXVkqIaKkyF2TU=
+
+Name: system/lib/libssl.so
+SHA-256-Digest: v4c4yYLCvtFOQP+04zPPT2ctLDA47Y41e/4hjsu868g=
+SHA1-Digest: +7iV6GL3bTC0MiyweH/DkOoOIzc=
+
+Name: system/audio/sound/network_invalid.wav
+SHA-256-Digest: c3ZgHnhxOonz8Aav78f1rs4+Mq4O+z95HuMimHiGhB8=
+SHA1-Digest: uM2dLxkQ83m7ajE41vB9dQRdjB4=
+
+Name: system/bin/servicemanager
+SHA-256-Digest: 38u7Tjzotbpgs81n3olpLAU0IjB4yKzGJOyfllirM4s=
+SHA1-Digest: r3oqgMvj6wAY7FHrpPTlc/Lgkow=
+
+Name: system/audio/langKO/wifi_settings_reset.wav
+SHA-256-Digest: uJaOAz0RyziYzw22vtiBFpdazjASez/zeHHc0I37a+o=
+SHA1-Digest: rBRv5TcPcQNEz0Zq6/wF9WPXvaQ=
+
+Name: system/audio/langEN/60pct.wav
+SHA-256-Digest: MgmzZBqRe97KoypfR0ItdAH96OfRbm7pf9hBVYtx4nQ=
+SHA1-Digest: DUlhXBuqfDMdKG+KucpkbLuHBM4=
+
+Name: system/lib/libeden_log.so
+SHA-256-Digest: Ryz7o+fNE0zhOUuhzzSUfNYFTfSMYjUTZMfVrNRcBRg=
+SHA1-Digest: FM9O+ztHlZuE8MmV21UdZijaOgc=
+
+Name: system/audio/langJP/60pct.wav
+SHA-256-Digest: FGeoQMAwmF6f3R/zDB+gKhn5OzMSLF+JILfZzRjFOAQ=
+SHA1-Digest: DbRPjkv57PvU6XlORddsHrFIOyg=
+
+Name: system/lib/libclcore_debug.bc
+SHA-256-Digest: 5x2GUA5nHae0IOw5YEOBUmbV+K9jrHmdEQF38Qph1Zc=
+SHA1-Digest: 167CsqPKuGQ2B3g55hOZlck4v6M=
+
+Name: dji_scratch/src/robomaster/custom_ui/widget_base.py
+SHA-256-Digest: fSUuvN5VyPPv79JHctyULnI65gJ+vLxZZ+kYdXs87+k=
+SHA1-Digest: CcQBgcWdnrIEzfGmPMgrguXvkCo=
+
+Name: system/audio/sound/sys_success.wav
+SHA-256-Digest: z+VBUZkebQmjP+4vHH84OLDpl4IwQDuOt/FSQR+yuls=
+SHA1-Digest: 5ba483pLjqC16Gy2KcskaFP2QaQ=
+
+Name: system/audio/sound/media_sound_demo_attacked.wav
+SHA-256-Digest: ZzPg4erGBaH69PDERA/Ac00va3EEi8CSw3pn+fQ7axQ=
+SHA1-Digest: HMIY+l+2FJTfqj85CMga6OrvINs=
+
+Name: system/audio/langFR/scan_req.wav
+SHA-256-Digest: T8VtNBWwK3yYcgZTFgEF/SYXPGp3unU6bu/3ETrl4xI=
+SHA1-Digest: 1dlMdhCHdihQcvrez8fxpdguG6g=
+
+Name: system/xbin/strace
+SHA-256-Digest: wwMACVJbjhdTePNhsr+kC00ZahPa4EbZMaHi5PP6eL0=
+SHA1-Digest: 3XB8bC1QqYdgrQhvh5ouYgjnaDU=
+
+Name: system/bin/iild
+SHA-256-Digest: 5P/HThuiKG9Lt7lc+nzohhR67MXiJ9LSgf64GeL7/90=
+SHA1-Digest: YBBfQBXzuBoh9Y0C0h7NgbXf49Q=
+
+Name: dji_scratch/src/robomaster/custom_ui/widget.py
+SHA-256-Digest: Y9WLQKdXzPF3bj4Bv713q3eejCKeNncblJahfE+VOc4=
+SHA1-Digest: 51cqa/U7CHpZtRKKWo6lJLaha2A=
+
+Name: system/audio/sound/sys_failed.wav
+SHA-256-Digest: crR7SxV8X8IDEd+AtsuhgxuKD7Vl+Wby45OFn0AR7Uk=
+SHA1-Digest: xRRtybttKotnt4AlRzd2vq00HrM=
+
+Name: system/bin/athtestcmd
+SHA-256-Digest: GqVUxXxdXS+DGwEnmal3JRxLK/Nlvrp377nJRPUcOvM=
+SHA1-Digest: J6CAmlMnMJx+HpIymmephvaxOeg=
+
+Name: system/bin/test_multi_enc.sh
+SHA-256-Digest: 7VpXzQpkTsrrTaOQRJZ16Iav82fLjbSuKAtBCqEaDWA=
+SHA1-Digest: NrewfEc+awaaFKyGqt0BW4jesec=
+
+Name: dji_scratch/bin/dji_scratch.py
+SHA-256-Digest: Vw83RRadIw6b1FkH52PAAxGZsKY9oTbN7G4EAb3vkNg=
+SHA1-Digest: 8YHGK5sZkXDxME5FKYHvGzIzjfE=
+
+Name: system/bin/dji_network
+SHA-256-Digest: k315qTMFqpfjOC5aZY6ORdU0QDruBaTfVDw2lvwtuOw=
+SHA1-Digest: EUPs8wWjZQSb+RuQ5fOHNZJMfPM=
+
+Name: system/audio/sound/media_sound_solmization_3GSharp.wav
+SHA-256-Digest: qLQMY3WelRCXWkvG91lwy0XcaUxeCxlowe7P4PLJiVg=
+SHA1-Digest: WTWAgo7dYS91DnbOkOOqhwJIGsc=
+
+Name: system/audio/langRU/50pct.wav
+SHA-256-Digest: shtEEEO0pdge6l3H+UYY3nN2UYpyvH6GSs8W9r8OZWE=
+SHA1-Digest: M7ItTXKO9GgCbTqj2LkyBFgcDoQ=
+
+Name: system/lib/hw/gralloc.default.so
+SHA-256-Digest: Zu/Ch+dPnaSEGHzg3Gnkmp6hqnCiFXvkhzG6+D8ouBg=
+SHA1-Digest: tBBkcAdip3YAGLXRx5rAW7ANJxk=
+
+Name: system/bin/efuse_step1.sh
+SHA-256-Digest: yYybK0aFPFrttb4x1m0RZiX7SaFXAAj6EH1GhHFDFhI=
+SHA1-Digest: 2RRh40YCnT2PaSgQ5KT5pUbRfAM=
+
+Name: system/audio/langRU/70pct.wav
+SHA-256-Digest: mUqLAELetCp7HEkTD7Phn/0ZWsE0JK6yF5ihlwXx090=
+SHA1-Digest: WUnw/BGHrX2eFVt/WIUl2ipipaw=
+
+Name: system/bin/hostapd_cli
+SHA-256-Digest: rQvvQQJPmJHIjBVH5JM3aP/LVGtEe1ua5rHTm7SX/0k=
+SHA1-Digest: Fa9LZuk/HtLF2sJ5c2OpOHKrxvc=
+
+Name: system/etc/miniBoot.bin
+SHA-256-Digest: AMZEOuLKl2+Yj49JqAadC9Xj+2DonAF6Yq8mTnD1pzQ=
+SHA1-Digest: dGvdQ+EDbY/syE4g1PxgmmqNVes=
+
+Name: system/lib/libc_malloc_debug_qemu.so
+SHA-256-Digest: p3QoKp1cst6Sh7ORZSoJtj3VBFiqm1Nm3BIXWiI49d0=
+SHA1-Digest: 7JsZ0Vz6yPFHllN/6lLI5jdNUkc=
+
+Name: system/lib/libicui18n.so
+SHA-256-Digest: Q5qiJ1OYnvvwqkVnWmWWuedq/Pf0YU9zfM0BxyB9CLQ=
+SHA1-Digest: Z4Sa+rEYkn14obj5c5+3rmw5yp4=
+
+Name: system/lib/libnl-genl-3.so
+SHA-256-Digest: Tok5x9rfLr0J/WoUGtPOcoHsUgdFRJ/ELMn+kjW9e8E=
+SHA1-Digest: aDfuMNurZMjjWESDwlveUV15joU=
+
+Name: system/audio/langRU/qrcode_error.wav
+SHA-256-Digest: 4QZdn4gHehYD0huZDos62Rx8YJ2z0cpHMOJ6Q5g/gLQ=
+SHA1-Digest: 2qjni4/I1tbWynR9OGwITKFy8Mg=
+
+Name: system/lib/libdl.so
+SHA-256-Digest: 1XsvHuTJynNMDj0ZM7bmS4+thp9RPayPAb0rsN7CuGA=
+SHA1-Digest: X6LaebkMN1536PDFOvduTKbLwnE=
+
+Name: system/firm/dji_scratch/src/robomaster/custom_ui/widget.py
+SHA-256-Digest: Y9WLQKdXzPF3bj4Bv713q3eejCKeNncblJahfE+VOc4=
+SHA1-Digest: 51cqa/U7CHpZtRKKWo6lJLaha2A=
+
+Name: system/etc/recovery-resource.dat
+SHA-256-Digest: 4SpGCpnjSBzZMLcMHHLASFnTwAGxZABserKlwaQR2nA=
+SHA1-Digest: lq0tWg8rdbe9CwDG1Qhsw8OECKI=
+
+Name: system/lib/libstdbuf.so
+SHA-256-Digest: XBd17j+HIz3RkacQRw3DSwwaZQQn7p64J+9S0zX+KlU=
+SHA1-Digest: N8fVLsArq/GFhZXLd9aPHOqXQYg=
+
+Name: system/lib/modules/lib80211.ko
+SHA-256-Digest: b1WaUZi9F2lfVdJ7rJjK5seC6stx/k63y+pncRHlKCw=
+SHA1-Digest: 8haHCXgS3hWW3oHetwOmfgGm110=
+
+Name: system/firm/dji_scratch/src/robomaster/custom_ui/widget_define.p
+ y
+SHA-256-Digest: ycbD3UI6AfiAUz6iRO8uIsKGXEzCSrHQH1Ac0YLSJCs=
+SHA1-Digest: EX5BG6vJDvnUoVQvncDA8QekmCs=
+
+Name: system/audio/langRU/scan_req.wav
+SHA-256-Digest: JNGuAiG4UZKAdK6ZpXTvc9hyPRTPh3sPPRY9RmFFfyk=
+SHA1-Digest: w5QbruZkfdWOyqbA1X4RzjomF+A=
+
+Name: system/bin/wpa_cli
+SHA-256-Digest: 5EAXkf/6rxSefHi+7qhAsmxCz38G9uvLsTREC7178X0=
+SHA1-Digest: 4YaAsMKpLweA8q6vos6Y29wXfZc=
+
+Name: system/audio/sound/media_sound_solmization_2ASharp.wav
+SHA-256-Digest: Vbe5JhDCH0J7DH7r0+NGAGtHmlKL1wWowN/WTLWSz3k=
+SHA1-Digest: 1Domy6xhWvGO24/i6+ua+xTlGv4=
+
+Name: system/audio/sound/video_stop.wav
+SHA-256-Digest: ocBYBdM/i3DIXF0h84BWKx/U6J72qt61wbbSxjJ51m0=
+SHA1-Digest: 2uJ7EI1OvDyUx6SwA2LTKLnt2Tc=
+
+Name: system/audio/langGE/wifi_encrypt_err.wav
+SHA-256-Digest: IVtJSdDBnilVaKApHzzlketgz5Awj+pw2LM6366kWTs=
+SHA1-Digest: NV+U3CpngsVDBjGxpO4r07iVKjA=
+
+Name: dji_scratch/src/robomaster/rm_logger.py
+SHA-256-Digest: ggPKKwb6dXrHH57WWCRu7Nmy2oabOgEXar5xYlPq3hw=
+SHA1-Digest: 8DljNMWUkQuCNHi9uiZCMExbIkA=
+
+Name: system/lib/libsqlite.so
+SHA-256-Digest: oed8S3V0we0l4JOx0MyVlrmtZGjzB7ihXfa5K+1P1xY=
+SHA1-Digest: G6MljF1E6SW/sPiP4cI80m/mVKs=
+
+Name: system/bin/pngtest
+SHA-256-Digest: W0tWiOGPEF9wKRk2xKFTU7FD9n7olxZjesTnkL5Yjqk=
+SHA1-Digest: /0jMjbMThqf7HkHtGA1kgXDoOnw=
+
+Name: system/lib/libselinux.so
+SHA-256-Digest: 2FTXeVz+GAFKKUr8AfeS89XaU/ojlN6YYzfQmsQaK20=
+SHA1-Digest: 1tarsKftBuG345xHLadU8Ty371I=
+
+Name: system/firm/dji_scratch/src/robomaster/custom_ui/widget_module.p
+ y
+SHA-256-Digest: j0ZHq6EcdSLSo8p5d9xNL04lamnGU2pq18lrmJMouUc=
+SHA1-Digest: D0/enH4KRcn3DlVCyrIn4J/0LEg=
+
+Name: dji_scratch/src/robomaster/custom_ui/widget_module.py
+SHA-256-Digest: j0ZHq6EcdSLSo8p5d9xNL04lamnGU2pq18lrmJMouUc=
+SHA1-Digest: D0/enH4KRcn3DlVCyrIn4J/0LEg=
+
+Name: system/lib/liblogwrap.so
+SHA-256-Digest: 7tbL1/2443yRnL5j5Z6RardK2AG8Pc+x6JeyN1jmANU=
+SHA1-Digest: PVaE0mJY/LHHS8VzIi/7E2JiauE=
+
+Name: system/bin/set_country_code.sh
+SHA-256-Digest: tj+Wh59NesN2apq7ojU27M990mrgbd3psjKJKnTNdk4=
+SHA1-Digest: rjFwNqen1Nnp2uOCXZmxA6DqdN8=
+
+Name: system/lib/libxp80record.so
+SHA-256-Digest: NRxXRVDjhVq4nmizlblj/36YopndCaQ6SycvlpzaTgs=
+SHA1-Digest: J83S2diFcQoOFmcyrx/BY+GLI4g=
+
+Name: system/lib/libhdr.so
+SHA-256-Digest: hJ/AMMyMSVAwC/o5xy9pgByS3cbKyeSOVfEvI4eW1nw=
+SHA1-Digest: lEoT1XIR1xaMwFcAPyXK1mrZUVw=
+
+Name: system/audio/sound/tracker_quit.wav
+SHA-256-Digest: B6MvZ5ys6j2zQywmBw15BH6hqGLv71vHFW8usCLm258=
+SHA1-Digest: m3LgRm50bZ5THTBa7J+olW7x0iU=
+
+Name: system/bin/tinycap
+SHA-256-Digest: Z7cVOpuxEo4EOw+z31y5R7s8g9Ac4+p5j/HBqSsIiK0=
+SHA1-Digest: SfrsTr9PuEjrZVNFdQLx9MrPKdI=
+
+Name: system/bin/bmgr
+SHA-256-Digest: /cUt5go9K/fViZqAVh9Sje10ADT5cELGITzT9VAid7s=
+SHA1-Digest: txVKgTGjXkxUtbIhsor6EUCfLsM=
+
+Name: system/lib/libduml_util.so
+SHA-256-Digest: LY9sWk1eSvWuC9Dy2GlUfN5Z5GFykIt5fgkFZhFF9Zw=
+SHA1-Digest: OMKPB9fnJJnc+io2SEAjeTBEbLI=
+
+Name: system/audio/sound/button_click.wav
+SHA-256-Digest: J4i5N3HCcCvjGANdnAATxlsh6KxV31RAxIcxAsARLUo=
+SHA1-Digest: 65ojN7yBp+s2qSVUd+ZcVTMLzdw=
+
+Name: system/audio/sound/step_finish.wav
+SHA-256-Digest: rcvXfl9llTyh03uzy7d9PyGintN+UsMJf1JAEwsWNc0=
+SHA1-Digest: r20j2jMVOdq+RY4kaHMsWW9uZxo=
+
+Name: system/lib/libclcore_neon.bc
+SHA-256-Digest: MoSZonwWLuJxHhgtMQEQ+IXM6FbttoxAOMZdUm0i+bo=
+SHA1-Digest: 6x8FkkPhXEDEs9ChYClJzLk4ISA=
+
+Name: system/lib/libclcore.bc
+SHA-256-Digest: vTPSVU7JQSqdpRf/W/zvXYq2CfrgDwuuq2IWXYfbdR8=
+SHA1-Digest: L9T2Zhbjtpg7KYUbaSPxzHWpNLg=
+
+Name: system/lib/libc_malloc_debug_leak.so
+SHA-256-Digest: znSJnWZRg4sCG0kSbdskZI5H+5niu8lJp3hnk+E27p0=
+SHA1-Digest: 2gDNaBFwocELx/DibZYxlToZaRk=
+
+Name: system/audio/langGE/no_offCtrl_script.wav
+SHA-256-Digest: XDtmJdGEVwkAplyWDSuIFaI3mUsC2gMUtI7QLYZkCj4=
+SHA1-Digest: WpuWCZrZZNqs+/bb7x6THyYlxgo=
+
+Name: system/bin/gzip
+SHA-256-Digest: vhl7ydl1DfhPEBWpgyRE5hfDOpSrompKzJiiIUF18lI=
+SHA1-Digest: h7TF4OE37g1viVOqfDYLOXRa7So=
+
+Name: system/audio/langFR/sys_upgrade_success.wav
+SHA-256-Digest: bmJ+rwaj3N8Kg3tne1C0EaONtjDUajR88yEXaPUXT50=
+SHA1-Digest: k0pwsM3fA2qYlt8XSpR8f55TVEA=
+
+Name: system/lib/libmedia.so
+SHA-256-Digest: Mbq2C5zvdGbUIGXlpIaGyUAHVd8Z8DHAMNdQiPfoo5E=
+SHA1-Digest: 9PgS0F5egOUD3vVdY2q7coKXYCI=
+
+Name: system/audio/sound/sdr_mode.wav
+SHA-256-Digest: J9edUkYvioJzOxrkXKVuZPPvEOJ/oC3uq6K7h3lUG54=
+SHA1-Digest: 7EGedJQRgMnOq5A18FH8ZXqHgaA=
+
+Name: system/audio/langCN/80pct.wav
+SHA-256-Digest: uo4Iyo0M9qjcfM0QYrvTl8fqK8n240ZPi1ZYy+klu/w=
+SHA1-Digest: K3WrjQT8z9k31GNaOYuab1aLOpU=
+
+Name: dji_scratch/src/robomaster/duml_cmdset.py
+SHA-256-Digest: QtaGh4Dl+LwHvJr4eodfCPUQvVlE2Vukpxkm9KkLKyA=
+SHA1-Digest: QomzMfHTek+H854+X/4Ia+4WQRk=
+
+Name: system/firm/dji_scratch/src/robomaster/tools.py
+SHA-256-Digest: pLSPa+eN5xqMILVPO68Fwt7HA4uMMW84fXzULwoejXM=
+SHA1-Digest: UapUwStzyPFSqB2c3BP743mn+rU=
+
+Name: system/bin/mmc_utils
+SHA-256-Digest: UXO5XKdlU8FqDKPQ2hctRljg46KQzRtluD2OQXgqzGI=
+SHA1-Digest: 7MdtrR+5xLKPJbeFiIMboC/hqak=
+
+Name: system/bin/athwifi_comm.sh
+SHA-256-Digest: LlJ7pFggUlYEM83RfUR2IySjnQ8AfkqGq9w1chK1Bxc=
+SHA1-Digest: VJnaKWGnXc9dBRrMoiEKYs92nS8=
+
+Name: system/audio/langGE/commect_req.wav
+SHA-256-Digest: /HqHXpTMONL4lC8hPEqEoSMcvlDmKnjzleIBVIvFK5c=
+SHA1-Digest: 2eHd/hLg9jtx6gH0WpGHcub87gs=
+
+Name: system/audio/sound/media_sound_solmization_3D.wav
+SHA-256-Digest: 3QQdzlTbaZ+8QsKv+ZK4p0yZwOBSZive8fUfeUlN/1g=
+SHA1-Digest: v9gzCSuW1LRq9reg51A+IEsrCPo=
+
+Name: system/xbin/micro_bench
+SHA-256-Digest: +T13gWR6KauxlMAMgYZbdrRnlfS90uZpZ8tjNVCbS3w=
+SHA1-Digest: nRmwkFoxRD3p0ChidNx61GU/e74=
+
+Name: system/audio/spk.apu
+SHA-256-Digest: gHeLbJTRV68fXO2yk33bf5VGHz0a7oQO2h7Lf20nX8c=
+SHA1-Digest: VVHR6jnTTCRPymF0UYolzA88WtQ=
+
+Name: system/bin/test_sdcard_record.sh
+SHA-256-Digest: gz17CAd4QMMGjq8cO29thIjPQyr745XW4xLWAHPWfd4=
+SHA1-Digest: iIlMN6Gx5z74Zh6pHA4zVpKhcPY=
+
+Name: system/lib/modules/lib80211_crypt_tkip.ko
+SHA-256-Digest: x9zEGFbnGkbVkXplTFqQL9GNDhggnEkVED3KZG8SCiU=
+SHA1-Digest: nfJSy7XcZcu0m6oTyf91La2oKO4=
+
+Name: system/audio/langFR/wifi_encrypt_err.wav
+SHA-256-Digest: 1LxWkcWWWgn3x1Ok2leZmdPswM/bfLZlpiMpWJKVaGE=
+SHA1-Digest: tThnpKryeG/ZbIYVMDjzqG9+oP8=
+
+Name: system/etc/NOTICE.html.gz
+SHA-256-Digest: JD6VT3DvOoeYL1PVYdM4J9pNhWHFe5+X+RLQLjoc/W4=
+SHA1-Digest: hfmMkVvY2lYbKk+zGST9ZpskNBc=
+
+Name: system/lib/libduml_buffer.so
+SHA-256-Digest: f/gDDgBYoKbcPhmdKMoZ/ygZvob4FIWsGCgNCRpnzrs=
+SHA1-Digest: Skr+z4LBVVD9mRPB2Ofr0GeKsNQ=
+
+Name: system/lib/libexif.so
+SHA-256-Digest: mCc/TUtMYsAepaDJaCnfqGcwC2dRXTmVoWHzoxzJqAU=
+SHA1-Digest: Z+QGWt1ouk/HCAZm+R6QDq7116U=
+
+Name: system/audio/langKO/90pct.wav
+SHA-256-Digest: OcA80OOQEF14R8LKgNg2DBsQuNKGfpXjwII8IGqlDgI=
+SHA1-Digest: jBESPPZ8FsbJGFjNPcG/cs7fUwo=
+
+Name: system/etc/wifi/rtk_efuse_8723bs.map
+SHA-256-Digest: 6SdmxmsMtPVGDGzv1QMh/nq2t7XOIG0NepYkY2IOHkA=
+SHA1-Digest: gucFvMpG58lVFrDZCwbZSi6t/5s=
+
+Name: system/audio/langJP/wifi_settings_reset.wav
+SHA-256-Digest: v4M/0hE4d+5HPXXAqbFa/xTeVXmSLaIIjzgN03lO4rk=
+SHA1-Digest: J3otfVBiYOTiHtKZ9a/k0ggjyFs=
+
+Name: system/audio/sound/sys_skip.wav
+SHA-256-Digest: Kvim42Ao3vS6YIiAx+Zi9Bm+UvALOo6GjISKIdV6cBM=
+SHA1-Digest: bH/xUIjzHSJ2Q2KKJR1VGtEtFHg=
+
+Name: recovery.img
+SHA-256-Digest: 6VMHIMOeRNhaffC+8NB92M5yGI5rLJL13mnTxlxdXsk=
+SHA1-Digest: d7UbVx21OAfOvNI7BJUhSZTtjOY=
+
+Name: system/bin/test_sd.sh
+SHA-256-Digest: vVusX8EBhoBL/+w/Um0XuAq7HJLrL6M2SHOTlQGad1A=
+SHA1-Digest: 7eUhLUigkN41Br2U9/64yKFbu+c=
+
+Name: system/xbin/add-property-tag
+SHA-256-Digest: x9f7HIgAWz0w0FTbZApLNagb1t8PVZ5SrjgpmmVcjRc=
+SHA1-Digest: EuSLroGyWZF5KuLQmwNoPSIazsQ=
+
+Name: system/audio/langGE/80pct.wav
+SHA-256-Digest: VRJB2JDuSRnmqRUEc1Ggcsc6CUhta0zP3kTYv9f3jpg=
+SHA1-Digest: hOlxQ0X5woN12aWuGl4hLUp0Bis=
+
+Name: system/bin/athtst
+SHA-256-Digest: DfOaiTkZ6RkiY/MJnfb1pax4o3E1V0RA/e16FtycgzQ=
+SHA1-Digest: HV5pEPi3hqVgrDm6eP8tcF/jz2g=
+
+Name: system/audio/langKO/20pct.wav
+SHA-256-Digest: u+vQfXVfTyT6PY8ys/mjuvtkqzJ+ds6L+qj7FRypOKQ=
+SHA1-Digest: YgbIQeqIb0/CNjLPCEUT7AuSpxc=
+
+Name: system/bin/2KHz.wav
+SHA-256-Digest: 6weKgSgpUKr5qUPw/CsOzzTfxAF7kLSpc/ts1UbUzwI=
+SHA1-Digest: x2ImmYNcXL3jVhx5Fi0NADDlcqc=
+
+Name: dji_scratch/src/robomaster/user_script_ctrl.py
+SHA-256-Digest: MKXBTe2Ujpe4LleQg2MSQ6IYj7TNbt3IvTB7fvQWk7E=
+SHA1-Digest: KWHgKQueiIWEsMjlxexnBTAqAXU=
+
+Name: system/audio/langEN/10pct.wav
+SHA-256-Digest: ma/SFrP+vXFHRL3NNJRXqGCVNkJe7J25KRYMr3zbOvo=
+SHA1-Digest: gyCCpHTRpFOMQ8gpEmle/o9qV3A=
+
+Name: system/audio/sound/temp.wav
+SHA-256-Digest: yqUT5w4bLemk/Z23zTNoTDQTdqI7NLrkBlx0pcAemVU=
+SHA1-Digest: Vq5TWe1K9EtTe1FM9JOxWrksKj8=
+
+Name: dji_scratch/src/robomaster/rm_log.py
+SHA-256-Digest: M5miP4iYGQfvrV39Rs7RwZag9Namf7ZErpoSfcX6UTA=
+SHA1-Digest: sNmHGzGeGQRD24nPfZ8XIo67uOo=
+
+Name: system/lib/libm.so.6
+SHA-256-Digest: YqVFolATnvXxadJelx3jT+i9Omy4cLZmfsgQ3vC6CcQ=
+SHA1-Digest: 6huRdWL6idefbrdXr9VO2ZWLNwo=
+
+Name: system/audio/sound/connect_ok.wav
+SHA-256-Digest: jKIPFR8oCPG8cwfbotvc3R/W2uwR6yjglNIzCN3OyDk=
+SHA1-Digest: 283wppdxEr8JHlxOgYPNw6hGXcs=
+
+Name: system/bin/stress_test.sh
+SHA-256-Digest: 8nIrk3XutCBIlD9plEix2yYMliYxkwcMNIEBTqNzIX8=
+SHA1-Digest: wh1z4ZRVm/y+3Q9HBCzXRLGRqP8=
+
+Name: system/audio/langSP/60pct.wav
+SHA-256-Digest: Tc56WRjGJpVHvwDcrPMvtc3xq3w//1Af4c4BMOroUDA=
+SHA1-Digest: rBy3H3zBUFX1w3zDNTJs+uF1TzI=
+
+Name: system/audio/langKO/40pct.wav
+SHA-256-Digest: aLGAAUndFd570Qp+thiImYHYIq1ZPHE+mN/A/WP0X5I=
+SHA1-Digest: HqnlGTlOMqypYYXM6OiKwya6JxE=
+
+Name: system/audio/langJP/50pct.wav
+SHA-256-Digest: 9hQhH69vG16gnYo8LQGFtcTPiBCn7a6+i2aXlsg0xo8=
+SHA1-Digest: cnSzLjxa3b6yU8OT8xYqQiapl5c=
+
+Name: system/audio/langGE/90pct.wav
+SHA-256-Digest: jXgl6OtuFqGkScvDtB8Dcf6Q6jdFMMH3FhKE2hqJfDI=
+SHA1-Digest: KJ6VCwl8AMAhmoTpHSlz/d9Z4J8=
+
+Name: system/audio/langFR/90pct.wav
+SHA-256-Digest: Qd11jCT75t6aN6OO/jzfUX/mqgQ9moh8Vygn1ml3+XY=
+SHA1-Digest: XUPIt5m9KWZG3qZ6QWgP1J9+SP4=
+
+Name: system/lib/modules/lib80211_crypt_ccmp.ko
+SHA-256-Digest: 6OawNXyw+EWMQTtKvOhkoFDkAsLjoh1fKba0Nrdj91c=
+SHA1-Digest: mAuECGm6A18z/W7te8miNB4rBx8=
+
+Name: system/audio/sound/media_sound_solmization_2F.wav
+SHA-256-Digest: IEWnn3eDxJ8kVprf/uVvVfogKUmTl94ndkUYEhDEDFU=
+SHA1-Digest: X3MXBdp33DUuwFFhtpxeOLueYUk=
+
+Name: system/bin/toolbox
+SHA-256-Digest: OgW2ISqcu9Nln6jl3BtWzpZ+ftNRi55rDK2hb6z8e1A=
+SHA1-Digest: 1f3Qscx0gWDmdPt4XPjdGz3d/20=
+
+Name: system/audio/langKO/qrcode_error.wav
+SHA-256-Digest: iHHy6rzlH/9QFyvmBnthYNXxLr8FGQkcANiHg/G5PmA=
+SHA1-Digest: v0OvXlyBmVfL+OndlmHN0JlOwi0=
+
+Name: system/bin/lib_test.sh
+SHA-256-Digest: lBwI4NKlmvWfwNCSb+G2v7IcN9fJt94P0gS5DblWins=
+SHA1-Digest: 8HMScswD0FzJqCb331yWuooSbls=
+
+Name: system/audio/langRU/sys_upgrade_success.wav
+SHA-256-Digest: v3AQvTk2TpuRHQzFaQTSaoKlqYmrVxy4BsjQjk13+vE=
+SHA1-Digest: JtbkicoogzVRvS7Fl530ufOuElc=
+
+Name: system/bin/test_flash.sh
+SHA-256-Digest: EIq/d/tB9ghnsLCs0A7NFO5ZSBynrIwqtc9qFd+vAo4=
+SHA1-Digest: wYRu9Wdxhg/1SeRcdWUbr3KjzaQ=
+
+Name: system/audio/sound/offCtrl_start.wav
+SHA-256-Digest: KDtZYKx03GMT6g+e+SRKR7DW57mVkDsmC+VUuULa3sw=
+SHA1-Digest: IJsQZdr3PcDTpe/q/5ovVC2Nny0=
+
+Name: system/lib/libGLES_trace.so
+SHA-256-Digest: I0nHg/VsZMMWUX0g0O3etZscPpad3UcIbhDlekgySL0=
+SHA1-Digest: blt6euNKobyuLzK5YZqVbTqOu3U=
+
+Name: system/bin/test_cam_fb
+SHA-256-Digest: Rtc5C5O3xeeMtxuWnNpE8e0XfhOS8DMi8zcCyexQ7VM=
+SHA1-Digest: DOI9zGBorC1qeatqsmLHnlXg4Ng=
+
+Name: system/usr/share/zoneinfo/tzdata
+SHA-256-Digest: ddqn2Ui4ZnJ9d43TVNXUCK9x4qDchMw1QbTfa0Jy7PQ=
+SHA1-Digest: 8oD9SZHQXe4dZ+gacn5CS9R6yO8=
+
+Name: system/firm/dji_scratch/lib/rm_block_description.py
+SHA-256-Digest: NF6Lv/lo00kXe76DarM9cwcZdg1QRDCkkuQsP+Hgr88=
+SHA1-Digest: pBE+pMoKqn2w9sscUYu5GJu9jZg=
+
+Name: META-INF/com/google/android/update-binary
+SHA-256-Digest: d0LdrCus0oNoRa5SmVnAjOwb/JT/HEiFXmjPzwMK6tY=
+SHA1-Digest: cS6FWYCymC75mcc/cRth6MDA/gU=
+
+Name: system/bin/100Hz.wav
+SHA-256-Digest: iIqnzlOvzxFQiNXL5T36bi3iY4AEmgqLQSnxtbUUfKA=
+SHA1-Digest: UE0y6UaRkpazmoTxddp2hU4hC58=
+
+Name: system/bin/test_speaker_xw607.sh
+SHA-256-Digest: 1OgQwsHpj80gI39gjXnaTzJDQMLk+xqzOv1ZgP1lg8c=
+SHA1-Digest: QymtAR1qJ/PxjIpNcqh7gIYb84I=
+
+Name: system/bin/i2cget
+SHA-256-Digest: A82QU0pGbdjft/LDaO48+bmX27aR8XQhTFRh1DXqY7w=
+SHA1-Digest: Y0FiKN7RuwmPeQYX2aH4iCnEz+g=
+
+Name: system/bin/test_wifi_noise.sh
+SHA-256-Digest: MQzMsqK0GJOUAmK1ZKtcJDUqA2h/Y3htMXyPz7T5/EM=
+SHA1-Digest: Z6lYLTIMjARzr+jhcJWIqsy5NFA=
+
+Name: system/lib/modules/lib80211_crypt_wep.ko
+SHA-256-Digest: laanR07BdP6URQLPyFprKArThC0PR2A1jUb7DbCCbbo=
+SHA1-Digest: B4b5DZk9QfianeJzx1Z91ZorosQ=
+
+Name: system/bin/start_offline_liveview.sh
+SHA-256-Digest: zWcY5QAY0ZUGd+M+ldLaD6YPe+LszHTBnfAcP1H3x7U=
+SHA1-Digest: W9bU5XNwqLufhCGo7rshEnuoA1Y=
+
+Name: system/lib/libETC1.so
+SHA-256-Digest: UwslTFxuWNYueCEX3RYclD4W+uE+76xMvkVPdoZI+8Y=
+SHA1-Digest: Z5F0678SJmQhp++Eh+5JqklhbBo=
+
+Name: system/bin/valgrind
+SHA-256-Digest: Z2AxCPOurYs13quntL4T8pMPxU9clh8Eq9zHnn/0/Vw=
+SHA1-Digest: bfldQNhMZBJ47w4feBnV41h5kWw=
+
+Name: system/audio/langFR/sys_upgrade_start.wav
+SHA-256-Digest: eaSin5IfI9Va1q2UV5zEsD9YZEy0EiXIKUuQDwwcE+s=
+SHA1-Digest: kB68w0w0RLtLjvtM/GdfYOGJu1Y=
+
+Name: system/lib/libtinyalsa.so
+SHA-256-Digest: hXNb6QVnltqsaakvCv1llJ3PCU3ZJR0tlRMGtlDfzhg=
+SHA1-Digest: O5sVIUHo/Z3gQ4X+kq8xY9FFAGg=
+
+Name: system/audio/langKO/camera_error.wav
+SHA-256-Digest: kw9EQ1EQHG58desxLcH8i1SO9LXPlRKwsZQxeznDth0=
+SHA1-Digest: uqyyF/pX2p//YriIhs+FkNUyfII=
+
+Name: system/audio/langEN/sys_upgrade_start.wav
+SHA-256-Digest: Cwz6lBB0nOr5OTmNGUh55GMv87K32fGQ3Zoek096xik=
+SHA1-Digest: 3kchy5OBVJTOamGYOUClkSvzexk=
+
+Name: system/audio/stereo.apu
+SHA-256-Digest: cJZMQG38h8KqNOzNeFpnLu6IPxckCjg5n9N9yB6ZQ0c=
+SHA1-Digest: Wx/LWtIeq5y/TMHsnLV1/4HbTXY=
+
+Name: system/lib/libRScpp.so
+SHA-256-Digest: kTczpYGJ2jL9QYVDSGoijb4JsAQXwTEyq5HEFizhFhc=
+SHA1-Digest: fcr6wiQfc9Hm/nagdrNjGxgGiAw=
+
+Name: system/firm/dji_scratch/lib/dji_scratch_project_parser.py
+SHA-256-Digest: 9wDTQXxVCMBCzh6+jA1ERqi1RKHCf/vmEmOUe16F2tk=
+SHA1-Digest: HBIJvi4Zn0FJQDMyfpsklTFom50=
+
+Name: system/lib/libcnn.so
+SHA-256-Digest: XT98i3nPGj11nWvV40DXfwS1FZCblK7PCyqS0Jhry80=
+SHA1-Digest: h/xQn5fpqLU9bCvKPPeD/AqxCXs=
+
+Name: system/etc/TBM_Latour2_imx179.bin
+SHA-256-Digest: 1v892dfkPlW6QrQo5F8fASDobZYav0PqU6qQnYWKf+o=
+SHA1-Digest: 39LihtwaZjzERk1vbpn7V+UtbOc=
+
+Name: system/audio/langRU/90pct.wav
+SHA-256-Digest: o4cGgmWLrbu2J1J4Yj0iiaJmKZyR3PPZIEIZRkofKFQ=
+SHA1-Digest: 5POO2DOiapWWsgxLyGq9EQd+lnE=
+
+Name: dji_scratch/lib/rm_block_description.py
+SHA-256-Digest: NF6Lv/lo00kXe76DarM9cwcZdg1QRDCkkuQsP+Hgr88=
+SHA1-Digest: pBE+pMoKqn2w9sscUYu5GJu9jZg=
+
+Name: system/lib/libexpat.so
+SHA-256-Digest: oFTMag7U/JzVBrCjhWHwdIxamAdzRI4v/IKPAg+F8gs=
+SHA1-Digest: axUWhyts0QQZYEpjcB8t5t7CmEc=
+
+Name: system/bin/test_amt_nvram
+SHA-256-Digest: zwirUj3bmVobYsNyaQ09k0vinBKqZ0JAarAEPpEpdz0=
+SHA1-Digest: xtF4yAN0aTCvsPotm7KxdnRHp/A=
+
+Name: system/audio/sound/sys_upgrading_module.wav
+SHA-256-Digest: yqEJSYsqe+bSEVDZRHYyAcVrmayrrx5zdNCzM+lwPmg=
+SHA1-Digest: wsXuDdyIijSiVJz7bXh8biivKQg=
+
+Name: system/audio/sound/step_long.wav
+SHA-256-Digest: lveBklXcDEeerdZihkwJX5BNDGv6w8QsGXvoOlVrZSw=
+SHA1-Digest: hp4KWfXnCl2RbCsvw459txBrqFw=
+
+Name: system/bin/test_event
+SHA-256-Digest: 468ZKG523O1jSVM66k/CWWnde7E8ef8mtSUh9K8Bg9Y=
+SHA1-Digest: uFbT4xxa7S1N2Vb0RvDDj1J/hNY=
+
+Name: dji_scratch/src/robomaster/tools.py
+SHA-256-Digest: pLSPa+eN5xqMILVPO68Fwt7HA4uMMW84fXzULwoejXM=
+SHA1-Digest: UapUwStzyPFSqB2c3BP743mn+rU=
+
+Name: system/bin/test_can_mcu.sh
+SHA-256-Digest: yDO0XOo/Y3UICwbU0fgHrFuyCqvj6HbwlPuLwdXl3dg=
+SHA1-Digest: FpelUz6tgz2zFC2WcsjmcHkolc0=
+
+Name: system/lib/libaudioutils.so
+SHA-256-Digest: zDPCcey6snhVDaSNd66kRv9MjsDrUgtXI0xH0adqzWA=
+SHA1-Digest: oL0VsG7jBhGnSlMIwI6B9goUvaQ=
+
+Name: system/audio/langSP/70pct.wav
+SHA-256-Digest: 2Irghkh/UXxp6uov9qn+1lkDH91JoAi0bev6vh+wPEk=
+SHA1-Digest: lFTYTWIAj4BL4kbx8+isoOi3eCs=
+
+Name: META-INF/com/google/android/updater-script
+SHA-256-Digest: gKj4EftDxg0KTjj+agjp9CRwV5usE2QLu45asP/Iizk=
+SHA1-Digest: Zu7XHR9UpK6BJsf7uSCtstMcXes=
+
+Name: system/bin/wifi_art_silent.sh
+SHA-256-Digest: znR8Q6IN4/AcR9tqUf8GVInwVlPsPiMq5gBHja4eZpM=
+SHA1-Digest: FsB/F4g3ORwzgclgnmWWK4QP+so=
+
+Name: system/lib/libhardware_legacy.so
+SHA-256-Digest: vTbDzBoG0Gk6IZM2oSNuCpjXwH0HuDQV13a13IDTC6M=
+SHA1-Digest: 3dSq9x2gjRgRsarjREHBBIYrhBo=
+
+Name: system/audio/langEN/connect_req.wav
+SHA-256-Digest: uEeFzJlkY52iplKKanc03qoUUtMoSPf33VyzDEdH6lE=
+SHA1-Digest: +JOJWZ2TluKlJimwS7kobqM4K5Y=
+
+Name: system/audio/langFR/no_offCtrl_script.wav
+SHA-256-Digest: 8bGlrVs17lGX9QP0suYwo9wSE/NmlWMFV3yGaLu9OiM=
+SHA1-Digest: gNaII+KYJbFe/NmNJKReSXW0i0E=
+
+Name: system/audio/langFR/70pct.wav
+SHA-256-Digest: qFwudais0jrnxRag8b0vJEAYvotbGl8YdYg1FMbP0Qg=
+SHA1-Digest: ZoTsSwK/cBMBGX/0MxdLusca+gw=
+
+Name: system/bin/test_ATAES132_link_for_xw607.sh
+SHA-256-Digest: PBMlIgLjxejdAVPCO2u5PYH/u1ldA9meQ3GeZvI6Et8=
+SHA1-Digest: ff5GvKpD/L9FzL6Gm0XpMxKRB0E=
+
+Name: system/lib/libskia.so
+SHA-256-Digest: I6KKuPIXzEDwtYTFUSwIU6VNR/Tsm//gQCuZStaCM+0=
+SHA1-Digest: HdKOg24e+wKQVtCDkaFnOxW8Y5A=
+
+Name: system/xbin/check-lost+found
+SHA-256-Digest: AZe5wOLw1QbMspoRJyoOAP826ugcXl0SNwh9z7hTSk8=
+SHA1-Digest: hcToHAvpyvnmEwR8ttV8UyzmifY=
+
+Name: system/lib/libthread_db.so
+SHA-256-Digest: Ypq3O29cFmzJJM9NdL2QTMTwBEmrOP1aJYj/XyUQvQM=
+SHA1-Digest: Dxc1fSJ0ia6ACJ+ppMzbMohpKxY=
+
+Name: system/bin/wifi_debug.sh
+SHA-256-Digest: URT2VdsQwioolwqsUP3S4C6TNPlQhxXYNopPxGJSXJo=
+SHA1-Digest: Ee/SPBcsYaO0BSMrIfl9pMZA2lc=
+
+Name: system/bin/perf
+SHA-256-Digest: JS/WSFmAGv83EgqZoTIqW+I8qlAEuLx5ziFDgw5XMfg=
+SHA1-Digest: Z6EKlISkNLsDn3Lgg0afLtAZngU=
+
+Name: system/audio/langRU/wifi_password_err.wav
+SHA-256-Digest: TrxxjbdOODMvRNUkTx+ANMp8bISYRecozyAvNS80qfE=
+SHA1-Digest: wKwekMWbvjDJnWLM7YmK3OIDSG0=
+
+Name: system/audio/sound/photo_shutter.wav
+SHA-256-Digest: Pp/yKsZHSEWTpReBLstQouSu2tg458axmMliw+i1kfQ=
+SHA1-Digest: sRy+HVfLSEKjcy44n7WvjnCAu34=
+
+Name: system/lib/libandroid_runtime.so
+SHA-256-Digest: 62DHyFW7JjaiBaOs27RRCpHNKSxWRivNH2AChgsHHe8=
+SHA1-Digest: /Y7qBzc9Kuxn3OxQn6A6HR3oFLo=
+
+Name: system/lib/hw/camera.lc1860.so
+SHA-256-Digest: QPtBHpcxRjSIIMC9zRyWdt8MfRtGe8NIB6oRQD206zE=
+SHA1-Digest: vZVwVGBdEBTC/GyVB/fDXtGTs6s=
+
+Name: system/lib/libmemtrack.so
+SHA-256-Digest: JlqVmKADwJ8mbkkWUZPKdWyxvweqp8UI0Wtogsa9trg=
+SHA1-Digest: xCOk/Oi5G3XITpR3AkUrWRymDAs=
+
+Name: system/lib/libgabi++.so
+SHA-256-Digest: 4m0BvfP+nRijITIvI/u9KNPJTqRZxZMVuIdLfi1pArI=
+SHA1-Digest: KJaY7+cE4xWih3FeGIgqGQsLbv0=
+
+Name: system/bin/iw
+SHA-256-Digest: xBFBP93ggRcHGD8WfJh1zTq+UXoS3tuU+A/C7j4HWoE=
+SHA1-Digest: 95O21PLyuotbod+NGEVv7S9UxrY=
+
+Name: system/audio/langEN/wifi_encrypt_err.wav
+SHA-256-Digest: fWD1IgUa0V/qPWM6r91eoawhV7ShTz6EBNaKdmuAKXM=
+SHA1-Digest: Td3xCugSRScSv362lkc46NIMVEs=
+
+Name: system/bin/corrupt_gdt_free_blocks
+SHA-256-Digest: qxE+Or6N+zrjveQEBtWRAhyt8sgEU7psR848iChqTKM=
+SHA1-Digest: ZmoaEFem1DQeec/IAbYoMWw1lyY=
+
+Name: system/etc/udhcpd.conf
+SHA-256-Digest: +p062XqLlJaU/yhOPwAE34V7qygHop416TWGZNfBHMY=
+SHA1-Digest: xo3akBIv3gBqEi0b3xFOUeJVyas=
+
+Name: system/audio/langFR/20pct.wav
+SHA-256-Digest: j0L9az1g1McQ/eCopqGLlq9XOKF3uHmxvLP3dis3FNI=
+SHA1-Digest: cj/V0fKTv3wCIXnN1DCbkJOfRzQ=
+
+Name: system/audio/sound/skill_recv.wav
+SHA-256-Digest: 5sMqaQB5fqgKX+Pu2N8NKv7g6cxLEmP0p2jPrGN1U2A=
+SHA1-Digest: SvmaL3D5cZArma5q9M4b+0nAr6c=
+
+Name: system/bin/ip
+SHA-256-Digest: tOdoKRBfG1XYMueJ9AAi9mS7NSwsDjIzRWZwsGAqSmA=
+SHA1-Digest: lDm6SM1L9oYqRliTjkAew7Nv5H4=
+
+Name: system/bin/parse_logcat.sh
+SHA-256-Digest: wp5mvz9mmnuTsrPSTqrG2LejPcJ8tFZ0bRXWsMt8Pbg=
+SHA1-Digest: MRntSwB+eItirs9G7YqpZ0EZVfU=
+
+Name: system/lib/libc.so.6
+SHA-256-Digest: 4pkmv4kKjjN45C1vSXJ81F7JL/hfj+najRsapuL6w+c=
+SHA1-Digest: yCZEMgKrSQ/RXq9WkuhOcuIYJTA=
+
+Name: system/bin/test_wifi_link.sh
+SHA-256-Digest: wC4XxHFqno0tbc3oKx95X7JUTXdHxwaaMp2v2AKztIM=
+SHA1-Digest: jgTu88xNar20ztJt5fc3ltC6dtk=
+
+Name: system/bin/test_fan_xw607.sh
+SHA-256-Digest: iDjJcR+2Y0H+IXQ/iZ+5oxQOoXJtOhai/Xo9xS3Llcs=
+SHA1-Digest: mO0kWf9c8SzIL3NIpN4WQJW4N0w=
+
+Name: system/bin/test_wifi_coupling.sh
+SHA-256-Digest: C5OogL8kvLkFLqgPMqRKQw7FVdKYNm4QYbn2LOhZoJU=
+SHA1-Digest: vM34RIu5iWAb5MwubmHzWBM08bs=
+
+Name: system/lib/libduml_frwk.so
+SHA-256-Digest: egz1vGxtzL3SYiAJBjbajf7rV9bSocqTcTrKJp0ZYBs=
+SHA1-Digest: 75XJkvwfyabDtCFknvbOFIrIkyg=
+
+Name: system/audio/langSP/90pct.wav
+SHA-256-Digest: Hzrnnsd2yE3OADcTMvPkmTCSOsHYXOb/UUb1E6ApJOA=
+SHA1-Digest: Ppy8W29ELTQSbfOfKm8yGwWstSo=
+
+Name: system/lib/libharfbuzz_ng.so
+SHA-256-Digest: n5WOHNpe6hWJi0hhd+OxkFWKUZIGeQdqIOhcBJ7+t1I=
+SHA1-Digest: hPpfg149y36cUjBOaTYF/1K3aRg=
+
+Name: system/audio/sound/power_on.wav
+SHA-256-Digest: qvC8VyfUj6dw6bPpP/HAFe0kwdVNmNd57y3oO7w/KIg=
+SHA1-Digest: PRR7/oXV5keMTAyS+vaBxPg7TTc=
+
+Name: system/firm/dji_scratch/src/robomaster/multi_comm/multi_communic
+ ation.py
+SHA-256-Digest: PQbE940w6ozeU2TQmEva8HtFTbulQINHaIGzHzMuHwk=
+SHA1-Digest: vG9YchXUb488PYMnWMh5hPuUGqw=
+
+Name: system/lib/libpagemap.so
+SHA-256-Digest: 53QtnTseneQqgLjk5IRL46eNLpCDIQP2QUolqcdj2u4=
+SHA1-Digest: rwsshwsvMtezT/Rc8bpqBzQBZrQ=
+
+Name: system/audio/sound/tracker_working.wav
+SHA-256-Digest: rINrqWsPZbYPmIXjKugHuzPu/KpV/nebYpwBDnLnOU8=
+SHA1-Digest: 8BLlaZ8VUoDb9QOLhpr+OWSb+LU=
+
+Name: system/xbin/latencytop
+SHA-256-Digest: CgwYLFopGnexiFHDumPdmyCk9RAYQu4B/VaPlbb9QK4=
+SHA1-Digest: nDClyeioxCO2tSbuZ4qA+Lfa1TQ=
+
+Name: system/lib/ld-linux.so.3
+SHA-256-Digest: ILWCDFwHBYU+p6ZzkKyJi8GoIc4UC6p5sJp1dfc+AaA=
+SHA1-Digest: kmYo/Bc9hbk3vTzJnjhVokHutiI=
+
+Name: system/audio/langSP/wifi_password_err.wav
+SHA-256-Digest: eEnKpafrBiKqDJfvUFkZEca1zlpiGi8PZGX1ApPt0E0=
+SHA1-Digest: nvUwo00di3wT2aMFbRWOtru2gtg=
+
+Name: system/audio/langKO/60pct.wav
+SHA-256-Digest: OSLXukQVnEeb2sDj9Xz/zgefRoqKmM/87cu+KU5WUuA=
+SHA1-Digest: IUI2gcWU9IJxWFMTwf7R1p8fuvw=
+
+Name: system/bin/e2fsck
+SHA-256-Digest: 7+jC/+76/ePdZ4j3hY/zRdA5/bw915VS0i8RiJdTKtQ=
+SHA1-Digest: DZ1cL4nKuRYQIrrR3Uoa06i99CM=
+
+Name: system/audio/langCN/sys_upgrade_success.wav
+SHA-256-Digest: JojfRsTtZziCcDviA2vJekLMIGdczqoMG598QoJHJiY=
+SHA1-Digest: cibgqkC3cnxH+dYuFkWwOvo2XBk=
+
+Name: system/audio/langSP/wifi_settings_reset.wav
+SHA-256-Digest: Xg0oC1H6Ekue97aCm7Ur6kZoK/7M7d0i2zpOhE1+98w=
+SHA1-Digest: HwhX98lMXO7nWflpwNIsJLcVdo4=
+
+Name: system/bin/test_cp_uav.sh
+SHA-256-Digest: 4IESZYpvaYWz/1d+OeCC5gYxJ/dXnn9GeeSuvIzZmak=
+SHA1-Digest: 0yDYYF6jZMTgVOVEa6+hJrhGXvE=
+
+Name: system/audio/langSP/sys_upgrade_failure.wav
+SHA-256-Digest: yLRR9563OqBGn7w1jU2DrkvoqrCwLSvO0gZDBhdxUpQ=
+SHA1-Digest: pKZ+WwXKR6r3wFcSC60tnJ8MmRE=
+
+Name: system/audio/langCN/wifi_settings_reset.wav
+SHA-256-Digest: OC+oXYZvgSqnN6nI4o+umJbvrCR7AIBeLs6eOdYzEx0=
+SHA1-Digest: GA1zfC5Q4OaLH66saIOfL/zYixo=
+
+Name: system/bin/test_multi_enc
+SHA-256-Digest: 74hz6a1/xKjayhErVbmEWC0AG+BvuDX/aeGsFqn5BHY=
+SHA1-Digest: fKTcCKAA303TlrF5o/p2jfDiLm8=
+
+Name: system/lib/libspeexresampler.so
+SHA-256-Digest: eARhfc3MMmgm5+VMyf9e7ID78qe7qkmTi5z0rJpANVg=
+SHA1-Digest: lK+ysNrQ2d1OR5NPJ9XbnOaBME4=
+
+Name: system/audio/sound/sys_upgrading.wav
+SHA-256-Digest: ICTxBhU8D4oUcTpF5n3BVCL+EhsiyRnoF2m3zHp1tc4=
+SHA1-Digest: z2ZMK0FPFO811a5OgwGLyb43FzA=
+
+Name: system/bin/mksh
+SHA-256-Digest: 9xDpwnSSDxNXiwMyR1Xv+guWZsqwYkz6dxPiGkt/dtE=
+SHA1-Digest: sjsMOS8HcX9QuYH4ro2gBAvHQtM=
+
+Name: system/lib/libGLESv2.so
+SHA-256-Digest: EVXZtHxL1cMRjUrBEpaAUnEVIgVTVX1uc93ilVazxfU=
+SHA1-Digest: A53pYveMhGE0EJZql+a0PaY9Nz4=
+
+Name: system/lib/libplist.so
+SHA-256-Digest: FtU+9R+DNqPTeIBoZhUvo6xCMszfPhpkZdw9iLRQ2eI=
+SHA1-Digest: DVPtBNMIXcDTkBeTIn4r423GIu8=
+
+Name: system/firm/dji_scratch/src/robomaster/rm_log.py
+SHA-256-Digest: M5miP4iYGQfvrV39Rs7RwZag9Namf7ZErpoSfcX6UTA=
+SHA1-Digest: sNmHGzGeGQRD24nPfZ8XIo67uOo=
+
+Name: system/audio/sound/ap_mode.wav
+SHA-256-Digest: Y8RCiqDsjoayU27/BqX8NimPILuKRJIHGnYbYSUSgg8=
+SHA1-Digest: 4UIBq0hkqgSGfcyAV1xDPTrLmXs=
+
+Name: system/audio/langKO/Connexion.wav
+SHA-256-Digest: ATHDVgcE+AGlbUkHirsKv4Ecth5eQZZRsNKz/5BMx0Y=
+SHA1-Digest: zGMY5nFeFzMBFwuSr4zaStfm8JE=
+
+Name: system/build.prop
+SHA-256-Digest: iYG2B6ddFeO36An7Q6BO3WoFiAti1z/SVuGirE1Wn/Q=
+SHA1-Digest: bC/1L8oG2gqAW7epk86/v2qdBwU=
+
+Name: system/audio/langCN/no_offCtrl_script.wav
+SHA-256-Digest: kJXV0WjMCjJe6gEhP8BQ2coG5b38PgyXnoFfAcXA76s=
+SHA1-Digest: 2awpDZqJEq9QnlABDN/pR/rYqvY=
+
+Name: system/audio/sound/media_sound_solmization_3FSharp.wav
+SHA-256-Digest: ZMQOs9dON0/17obGkVGLQ1kOyHMTfJQDTirjmhsAliA=
+SHA1-Digest: s9pHTVjlh8lw1QhGP6Fgxh+Y98w=
+
+Name: system/etc/firmware/ath6k/AR6004/hw3.0/fw.ram.bin
+SHA-256-Digest: kf8tEWEdSQSq+4Ch0bknl6Fr8hXedwG3q3ixp1a34ik=
+SHA1-Digest: 2dNivnw8Jh/qh0p7gtbgQOSgzc4=
+
+Name: system/audio/langJP/sys_upgrade_failure.wav
+SHA-256-Digest: 8MAUNAxouMazP+j2PIofM2+DX5DyhHyL3MaALFLKGQE=
+SHA1-Digest: P6bM8EGbnuk2tKkiY6cjgq9Bajs=
+
+Name: system/audio/langEN/sys_upgrade_failure.wav
+SHA-256-Digest: Fl3saAGlDWriEL/jD0JGRvJF2CAeA0QQRRQb9YLTBA8=
+SHA1-Digest: /qPo1L31siuhGH5NLr75dJtIqZM=
+
+Name: system/lib/libdl.so.2
+SHA-256-Digest: f+0DJ5kuN5NsQtPRzsXs69szN5WOjaBMPFkHSgqd0lQ=
+SHA1-Digest: 1ZhLiEh+mYMrmiq70uhgON/JymE=
+
+Name: system/lib/libOMX.hantro.H1.image.encoder.so
+SHA-256-Digest: +QfiGsly+2DaZ2xMz2cZljzwPIe4DY7EllXPJ0Cv008=
+SHA1-Digest: Q9PYmg3fHui8TWCpKGs0Td0TZoE=
+
+Name: system/lib/libbcinfo.so
+SHA-256-Digest: GSdDIRbUGMuOZvwtF5WjNuqqR2aQWVsIEgWT8TkyFP4=
+SHA1-Digest: fY2LYB6YNg4p/dxbXCO0JGgTLwQ=
+
+Name: system/bin/recovery_update.sh
+SHA-256-Digest: +iaoFhLmCHMfBDD+h4MeA3HOwSrRRL9QchzrddF1E7o=
+SHA1-Digest: 5OuhF6R3Iy1o4pCNDxP9iCEt3xY=
+
+Name: system/lib/libutil.so.1
+SHA-256-Digest: AxERP/6zpganFvNPP4t29XRMYmsa9lylunn+entpTO0=
+SHA1-Digest: Yku2sGePFgQj1pe0U9571jVR928=
+
+Name: system/lib/libduml_hal.so
+SHA-256-Digest: jLqyGxdpkIpHuCcWQ+ziXhBredVADDANgbSnij7fw1Y=
+SHA1-Digest: 6BhjsQQ+dfyb6evTBMY3SKmuxj0=
+
+Name: system/lib/libm.so
+SHA-256-Digest: ayUcWtSYzPlmYmikdsj8tpLGREzmYPmuGUBOviNXe9c=
+SHA1-Digest: AOp7byiUtd28raNuxYymfEsxUpg=
+
+Name: system/bin/debuggerd
+SHA-256-Digest: 8jajfrep573DvqcR6Sze0DyV5RpYDHJyuzxEQDfF/RE=
+SHA1-Digest: Q3qjo4MPg4pwDTgluMhDddcc0Ts=
+
+Name: system/audio/langRU/wifi_encrypt_err.wav
+SHA-256-Digest: iz7WaVXZ81htONV5nkBI64hy1UlSMHlWRnzdlRvGgv8=
+SHA1-Digest: uB8CG3b57Lxak8zKxEMTdgGKueY=
+
+Name: system/audio/langKO/wifi_password_err.wav
+SHA-256-Digest: wsz95C5Bs3YJpuFmMexZyxzLz4sNMcYLtkCzX3iZ1es=
+SHA1-Digest: LJCKs5SZ/Uf3eRqjqIOtX4kDHAI=
+
+Name: system/lib/libpng.so
+SHA-256-Digest: YI62beIkivs00fNOn1o6qf3Sh6PDp0IVEaF+siiGWPE=
+SHA1-Digest: 3oT5BoKu6389DVK1kDfwaIATqjg=
+
+Name: system/bin/radiooptions
+SHA-256-Digest: TPqNlg9WRTpbjc9BqfN6BJ2a6VpAJ8nAVhe9MtU+OiE=
+SHA1-Digest: Z4+g5XhDbz/j+kUzxGCSko27eOw=
+
+Name: system/lib/cv/libopencv_java.so
+SHA-256-Digest: YmVbEEl4Ljoa8fHnBxkB9xDQP6MLfYjK4K+lIUtdygc=
+SHA1-Digest: vIBY+p5xLu5MrkcaJMGzvmTgTek=
+
+Name: system/audio/mic.apu
+SHA-256-Digest: finkXveQyJfytxsF7ZgbJGdTwHHScmDlPAjknD79564=
+SHA1-Digest: Mb68Yl6EUrqiVcntNjn3lBXQ9o0=
+
+Name: system/bin/hostapd
+SHA-256-Digest: NzBr5dVxl5YOHcpBCDydTJlfWUdeX/3Jb6a+pae9OcU=
+SHA1-Digest: p9F+8DUO31QQd2mJUiESemK45wc=
+
+Name: system/lib/libbcc.sha1.so
+SHA-256-Digest: QFK0zW1ZLIkPbhh3TvVSgh4rBmAyUXHis51wEnQ+2Jc=
+SHA1-Digest: rbKP4iiQ0qAzLHyR0undORQD1XA=
+
+Name: system/bin/tcpdump
+SHA-256-Digest: czAleS5WUsfPkh25mCf6/6kPKkjMk0DWEmaXjTlfXmU=
+SHA1-Digest: kHbycIDJWXGBn2KglunQb+WHcic=
+
+Name: system/audio/sound/media_sound_solmization_3ASharp.wav
+SHA-256-Digest: rhkf39GxBdsU0dFxJImZIUTAg3nZY3Zr7ZY2egB5IQk=
+SHA1-Digest: MBw3b7BbXn1Ua8IhE+XY4yVwOlg=
+
+Name: system/lib/libcorkscrew.so
+SHA-256-Digest: NDWrBZtFI/5agTRXdFm0IQOyjJDEehA5g7yrUtvbA6E=
+SHA1-Digest: aQZ1ZizGQa9f4OsHNGwVwxpn6Nw=
+
+Name: dji_scratch/lib/dji_scratch_project_parser.py
+SHA-256-Digest: 9wDTQXxVCMBCzh6+jA1ERqi1RKHCf/vmEmOUe16F2tk=
+SHA1-Digest: HBIJvi4Zn0FJQDMyfpsklTFom50=
+
+Name: system/audio/langKR/ap_mode.wav
+SHA-256-Digest: FhYy5y3VXqJwFcv0t4TS12ch9vPSyO/bMrL0spWwphM=
+SHA1-Digest: BkQo549OrzLbbzJN7btyEhW/KL0=
+
+Name: system/bin/test_mic.sh
+SHA-256-Digest: dBoTfCLQD9XzcVYJ4NfJX5NcNKjM9NA1o7r5KndSCtI=
+SHA1-Digest: HDmsLvfHeR099Y5UnGwVmktxR5c=
+
+Name: system/bin/test_wifi_antenna.sh
+SHA-256-Digest: CL3jLS4oeEw4HtMpIUfVfyxwR9ZM/ddfYpex+Lu03H4=
+SHA1-Digest: 3/OLv5ko1U1zGKtqIusdwJ2+Zw4=
+
+Name: system/firm/dji_scratch/lib/scratch_unittest.py
+SHA-256-Digest: 4Cd6VyW95gTUkChMVq6X1q8dM5TH35t1I/CrRsXVzsQ=
+SHA1-Digest: RNeSp2d7mzGJFVyhP4uXckZuKVk=
+
+Name: system/audio/langJP/qrcode_error.wav
+SHA-256-Digest: e+IXUENdnS/WR9tO380r1/UfGPTDfn9KBvKZU7Vy2pQ=
+SHA1-Digest: 7KupkH4A53hJk43epQZKxsoEQbA=
+
+Name: system/audio/langEN/wifi_password_err.wav
+SHA-256-Digest: uGP1Vd2/BVq6pJX8ujatlxl52l9iniahLDxO7d1hWgA=
+SHA1-Digest: 1eaRRn9iBxM6fOkbUEzZDg1v1x4=
+
+Name: system/bin/efuse_dump_check.sh
+SHA-256-Digest: RFtefpSUzhPfltykW2Q/1IQZl8YQCfkyORJzQl8OkF0=
+SHA1-Digest: aXG6ppuynpomQ9VNdKaNUOQ8zgo=
+
+Name: dji_scratch/src/robomaster/rm_ctrl.py
+SHA-256-Digest: Atur2FGkzm3YWxa1uzsq7m+KtdT1GrE/yxu0jIGOppE=
+SHA1-Digest: mWm/vhFQPrTrq+pWBIE5xEO2NaM=
+
+Name: system/audio/sound/connecting.wav
+SHA-256-Digest: +pQqzgnUQQzoiCRXBXvFNuMYIRhT4kKMru/dVi/bp5Q=
+SHA1-Digest: 79DKzzuTILlZy7Pz3zj1bsZUdHQ=
+
+Name: system/bin/logwrapper
+SHA-256-Digest: oLmKHVFG799c715pZqJATjJRkrb/zB5U6XyY7vEg6bE=
+SHA1-Digest: jihz/2E8Yq9SpGegRZ4kNVbfh/g=
+
+Name: system/firm/dji_scratch/src/robomaster/duml_crc.py
+SHA-256-Digest: gWrFp4NzbbBcEyH4rC8IBt3CY+zYhOhY7tiqMqtqlR4=
+SHA1-Digest: pencGhFNNodTHy7RrQvGOfd7g+g=
+
+Name: system/lib/libRS.so
+SHA-256-Digest: xC6JoSw1wACMO4sL4FhzH7IyEHBj/leV2vLf1+7yemI=
+SHA1-Digest: T0XzxxwlIXkeTOG8VXfxrpTmp3E=
+
+Name: system/bin/set_ext4_err_bit
+SHA-256-Digest: yrWkuCqDpuefRH3O6CHg6FK8V3qIKJ9QNKQdvRjXg9Q=
+SHA1-Digest: Q9ujU4Ze3jTMrBgiE6gRbLvc4SI=
+
+Name: system/audio/langRU/commect_req.wav
+SHA-256-Digest: z835n+/n2HP4EDcdYPdwC5VSUEv4G2B8nF8MVLFRIqA=
+SHA1-Digest: JV+owIMafmkoHh/qyyhWYpIbArY=
+
+Name: system/lib/libon2_base_common.so
+SHA-256-Digest: eYq4wbqVfOK2yoPtjYRz5Lm1S5byJTunSm9fYBAF4Ts=
+SHA1-Digest: l/sqG/Sz1nySNGvSGtmFaOhbwyo=
+
+Name: system/lib/libutils.so
+SHA-256-Digest: nF0Dj/gvuOFdzmviPTqBz1b8awTied0TR6SwrhVXN1U=
+SHA1-Digest: VBM4C2MU/zVRP759iAKQrx+EKjk=
+
+Name: system/bin/i2cset
+SHA-256-Digest: w85pVsaQYF6UqLvg73uxfOP8LKohxMOsfgTKQPQskKY=
+SHA1-Digest: m6bd7viToeUL+rOWQvc7UiqQiuQ=
+
+Name: system/lib/egl/egl.cfg
+SHA-256-Digest: ieEk7MXaKFFLT386WYa24Ju/ANXqMr60IE4Idhh2tTs=
+SHA1-Digest: YwcneEekM2aHbgh7QQrsuaEGUOs=
+
+Name: system/audio/langRU/camera_error.wav
+SHA-256-Digest: hmx5C9sCl219SbbzOeZjPxIYRa/3koXR3312WsN7ITQ=
+SHA1-Digest: 2IYZSv6pZjY7vxEbAcb8vdHZpfI=
+
+Name: system/lib/libopencv_java3.so
+SHA-256-Digest: TfhEfmuNN/yLv9n+hkjjp4aT4zm0/ankrKlk4geKo6M=
+SHA1-Digest: eqYg/AniW8C1KY/pdnWtZhX1CrE=
+
+Name: system/audio/sound/control_volume_feedback.wav
+SHA-256-Digest: J/Vc8koWl6B0iVDcMxyJn7ELMpwIkJ/APEIpZaRPFJM=
+SHA1-Digest: nC6Z65VjqPQET1gVVKluCB3B2No=
+
+Name: system/bin/mytar
+SHA-256-Digest: 7u1U/YaI4Zu+uKXl6jSObdwC3THNxtFs7XRQtbdVQSo=
+SHA1-Digest: uO65rFRABescd41tqf6fG6aPN1Q=
+
+Name: system/etc/hdr_params.cfg
+SHA-256-Digest: nDyI2qJKDuur0CTYEIZntWdRNpsEgpndmyGDNuba2nU=
+SHA1-Digest: 8fCAkpqPK/1jRyuAf1q0vipYOog=
+
+Name: system/audio/sound/game_start.wav
+SHA-256-Digest: R/Yg/B2y/s0IerInl4LP4VeKgu0bG/d9jAzwb4VAXGY=
+SHA1-Digest: fUCs38V/exJRRdv+oCTpP2xbbvE=
+
+Name: system/audio/sound/tar_360_skill_send.wav
+SHA-256-Digest: vrqNvSeDAiQxgUr0iFJby5vcmOVrNXw6nGJzUcKgK1U=
+SHA1-Digest: UnwjyCDrw2kDE5pgldquUnmFORc=
+
+Name: system/bin/panic_tombstone_check.sh
+SHA-256-Digest: OumWn7N+MsaPaKSUoDYkQqGCtPcG/wm7LNlV1h0bvX0=
+SHA1-Digest: uXQQjusg6K+0TljPXFDMzIRl4BM=
+
+Name: system/lib/libvm.so
+SHA-256-Digest: fb2caZqumWC75TEjnwsMBQFmSTILDYJURscQN0LbSpA=
+SHA1-Digest: OdRTYArxdOnwVQ69qUsX9oPn4UI=
+
+Name: system/audio/langEN/sys_upgrade_success.wav
+SHA-256-Digest: V4IPVFk480zGVXW9rVIMjP/JUV2Mao3Q2Faav2fv/Xw=
+SHA1-Digest: IxSUQ6P4at9au6zTRAfic7SMQfE=
+
+Name: system/audio/sound/media_sound_solmization_1DSharp.wav
+SHA-256-Digest: mjUxSbxuCRlvpBukvP8kadM4jo4i31jE+YOl5E8Ufmo=
+SHA1-Digest: cKkXJc7GJeKfkJUeOlSd0oGuBhk=
+
+Name: system/bin/SoundTest.wav
+SHA-256-Digest: arpXC25SYNcPlepGVU6JZ+zGdzH4NFwgC7OFE0SOIWs=
+SHA1-Digest: FX84/P6N3CPCx0Ofc6pu1Pej364=
+
+Name: system/audio/langGE/30pct.wav
+SHA-256-Digest: UIcwhvdvhmgOsU36ElBQT0+SLjgnoPlIY3QXgkPSD+E=
+SHA1-Digest: xEyXnkO+UBvDHM+GpVB4WKxSwrc=
+
+Name: system/lib/libext2fs.so
+SHA-256-Digest: aaIDMmWTnV6YgBUWJ0dCU9VqKJfXJcR2SHQxK6yVuDI=
+SHA1-Digest: uav8f74+hyb300nbBZGi0peXEVA=
+
+Name: system/audio/langJP/no_offCtrl_script.wav
+SHA-256-Digest: 0huQetNk0cE39ZvWh8uh1ryM0R2fRzUFWfA6CJ7k2V4=
+SHA1-Digest: nbh92ZvUj8M74vvPDd4CQrHlny0=
+
+Name: system/audio/sound/media_sound_solmization_3C.wav
+SHA-256-Digest: QRR/WgmJV/iDME27It3xCOlygcLLMDAcFfJTLM4Cxbs=
+SHA1-Digest: c5fm1V6mBo6dWlHNIASSjJedQ6s=
+
+Name: system/audio/langKO/10pct.wav
+SHA-256-Digest: Hdrxh/TPwGdifpbVuyASV9+u6GsdgeP7BeMcb1Ub2OE=
+SHA1-Digest: +I4RFbbdncoTM0Dp21DexW+IxN8=
+
+Name: system/audio/langRU/sys_upgrade_start.wav
+SHA-256-Digest: TT8SxTBcDe6011qlI4js59Ni7CnrFthQ9JmhPNl+44E=
+SHA1-Digest: 6HL0qs2tE9vcekwlG2sPBx9OeEA=
+
+Name: system/audio/langCN/camera_error.wav
+SHA-256-Digest: C1b8EVLPP8R6JepviLlvmKUd56BzqtNpc5w7j9UhBL8=
+SHA1-Digest: BKWTLVmg5CpKj6KnZeNNre62QuE=
+
+Name: system/lib/libext2_blkid.so
+SHA-256-Digest: e6HkD+NtLI0YfiXQrABi7e+pyo7sPHHVtF1tRfhCoSw=
+SHA1-Digest: wUPUserlzM0ls0KLhRvEYyQQvAk=
+
+Name: system/lib/modules/lc186x-snd-soc.ko
+SHA-256-Digest: TzvPNwO7lCD7GGqmnWcd/BDFBlt4N9P6Po1kB/7aqiI=
+SHA1-Digest: SeTb7+h4EL4tCjDaXnH3dCDTHCw=
+
+Name: system/lib/libOMX.hantro.H1.video.encoder.so
+SHA-256-Digest: QMgMNOy1kVpAYS37PjguzL4N4h8Hu7P7fQVNF/4zDzM=
+SHA1-Digest: 5vedxr+/SXDTzPZVLXM4xvjiRug=
+
+Name: system/bin/athwifi_sta.sh
+SHA-256-Digest: 0tO/fAo31kiJFxM5smBtYWEg0/eULZE+aR78oWt9iXw=
+SHA1-Digest: cM0pzEAvs72gCV7YKFS4ysz9XoU=
+
+Name: system/lib/libGAL.so
+SHA-256-Digest: A8gDKwwpJoYZ7VPoi8aFy/Bav9enu3705l5kWyJIwS8=
+SHA1-Digest: TXCtW0fgATNn0WWGD+VNqj+kpn0=
+
+Name: system/etc/config.xml
+SHA-256-Digest: SVr12mBkv12hToQPzPfZMvC2NXcRATgxPd2y488L7Xk=
+SHA1-Digest: 8XrsWqFlIRB5jsPeOIj4nF9Jfsg=
+
+Name: system/firm/dji_scratch/src/robomaster/rm_define.py
+SHA-256-Digest: anJdCWPcID7t0zA5IfB7BMuyam4/2/jF6dsd4EyJWjE=
+SHA1-Digest: ALm1HTENO9C139WzHElzQXOwzzA=
+
+Name: system/lib/egl/libGLES_android.so
+SHA-256-Digest: 1AZuZmL2TvGa8DqEC349g5+kfVqssc2ew7L8ppcNUDk=
+SHA1-Digest: KOVauXoRRtuSRiiw1yZ04d3l7Uw=
+
+Name: system/bin/test_wifi_switch.sh
+SHA-256-Digest: 6x9SwSVKtQoK0SHo5jzYNZS57TULSKdW0fRxvOYZ1Ck=
+SHA1-Digest: rEOjQpIrxQ1WrAFlc/Zaosqvo+k=
+
+Name: system/bin/rm_debugger
+SHA-256-Digest: AxeADU4frI/HhR1qUj/Y2omRgdto19JSsi1KlYLiQZs=
+SHA1-Digest: F0kFxjWwbCyz8tzaHP50ywcHGqQ=
+
+Name: system/lib/modules/ath6k/ath6kl_sdio.ko
+SHA-256-Digest: 8Ujcc5oWo5mIwIY30+zUt3nT9AGMuJZt3y6v/v5Eq4U=
+SHA1-Digest: d7s+P/BGpzgQY7Z1aM9MluOzZa8=
+
+Name: system/audio/langJP/70pct.wav
+SHA-256-Digest: eFphIE0WxZV+6ik6TwCKZCFc1+F2pYZCGzSXP6bsKKw=
+SHA1-Digest: 9PD+9WFdZcO4oGly1X/m5X9ghJo=
+
+Name: system/audio/sound/media_sound_solmization_1G.wav
+SHA-256-Digest: mJN4+PwyTpMNr5tG2ZLYs13znCgqekD8b+JcJdNPxkM=
+SHA1-Digest: MK2ilejgtdqLhuumYiFSqw9+Y+A=
+
+Name: system/audio/sound/media_sound_solmization_3G.wav
+SHA-256-Digest: WoiGdrdrNfHkldi2zVuQP8DPIJ3C8uX/2sNj89y9GAM=
+SHA1-Digest: 2DchzUjsCmRnUQnyL7yZtp+Oc/E=
+
+Name: system/lib/libusb.so
+SHA-256-Digest: RH5vlD0kimsnQhXHIngC1aqRzWVAY/UEomQv1Q8DN+A=
+SHA1-Digest: 44g4CrWU74WhtVxs2by+gXaqMBo=
+
+Name: system/bin/wifi_testmode.sh
+SHA-256-Digest: gOCBJZMNrh1VRhvifEjVhWd93fLbFo/4pzzzTx6n/vY=
+SHA1-Digest: F8IHwos7gu6sAUpDVVH9u+gREms=
+
+Name: system/bin/input
+SHA-256-Digest: soaeSGXvY2WZbNBpXhMGkgknYF33lQAiHstlrUf32KU=
+SHA1-Digest: QALzgk6btxyAeKYglJuc20newks=
+
+Name: system/lib/libdiskconfig.so
+SHA-256-Digest: 7oQaeqYhwlGlKKB/4vQJejbziEBhplDhkCQQGLN7qrg=
+SHA1-Digest: c8PdWl/zNFieLK6zS47yS7r+owQ=
+
+Name: system/etc/firmware/rtlbt/rtlbt_fw
+SHA-256-Digest: xWOFMh9zLPeXk1rl3mIDiK84A9Oq3jRGJ+MuR5Lqcv4=
+SHA1-Digest: f7tHgSsK9TldAOHzHBiehamzH+s=
+
+Name: system/lib/libext2_com_err.so
+SHA-256-Digest: PQqgA7VEnFwkLJkL46bk9EgicSjFRTyeBJ4dVlHUwsU=
+SHA1-Digest: xBA10aO0WmdSt4Ebn5Eyfh9veYU=
+
+Name: system/bin/wifi_ff_tx.sh
+SHA-256-Digest: K3lHpYSE/fKFxTtBfpS3o9kxY3r7hCWyLxFnUzRNlvM=
+SHA1-Digest: a6A0PiGjeQKwEH3UbG8y0jGngXw=
+
+Name: system/bin/pm
+SHA-256-Digest: 38Coz//O5ozS3iHfSqHrkN98ZakKIett4sgh57X3Sew=
+SHA1-Digest: XY3kUD4TG6bh8EMZiFFrRWiG7Ec=
+
+Name: system/lib/modules/michael_mic.ko
+SHA-256-Digest: uW9S4FkT6rY2/WLG1jK+aJKs2WoWuZE5cHI/BV7IaTU=
+SHA1-Digest: ZTXLFLspDF9jwwaAznF2/GNmteA=
+
+Name: system/audio/langJP/20pct.wav
+SHA-256-Digest: b5oYiff3mTh61dDdb6ucDp05wuP/T+FaOtO9j9zPBZo=
+SHA1-Digest: tR9LPFUoy2NWuneNDcxB3DilyV0=
+
+Name: system/audio/sound/tracker_start.wav
+SHA-256-Digest: KDBTv/8tqQeAG+rsitylkxTTEa3+YtON3Jv96qWt2GI=
+SHA1-Digest: s8JlhAiYy4jbzRTWqTtHPXT41wE=
+
+Name: system/audio/sound/narrow_skill_send.wav
+SHA-256-Digest: nl4WZXX5or/kcufYZly3n/RIO1HCxzB2SGujswnoC4M=
+SHA1-Digest: F4NN8Och1onXwIOgrW2WYsREu90=
+
+Name: system/audio/sound/sys_good_bye.wav
+SHA-256-Digest: 5OpeJL2MFhvnEdwf5pcX1368MJhP9aJudid7xA7WvDY=
+SHA1-Digest: 1sHMjPdC3In05UWQ9KktdqYnZrk=
+
+Name: system/bin/test_cam_hal
+SHA-256-Digest: hq7iiB0HpVlhFUNoByS7I0pgk5RTiUL/fNibw771v4Y=
+SHA1-Digest: reqyEwuLf56WY3ky9k66PDSA4g8=
+
+Name: system/audio/sound/sys_device_disconnect.wav
+SHA-256-Digest: tjMVoa+hfDpyafRVsV6eE21r1fR/QDsBbP4pu48H2zE=
+SHA1-Digest: 0sHDdPVZl0+LJ9f9PyBAM3iZob8=
+
+Name: system/lib/libreference-iil.so
+SHA-256-Digest: St0OzPR3xmzv+uHBtnev1Kz61+UX85wtJnRTulUo4AA=
+SHA1-Digest: AblyWV6+i+AX6oo46qB7rqQha8Q=
+
+Name: system/audio/sound/media_sound_solmization_2E.wav
+SHA-256-Digest: BCBT+joh9au+vH+wftneqfkgMEP2PX7o9DA4t5LWUBw=
+SHA1-Digest: j1vhUJuL1b+UPBl/woGv+VH3c4s=
+
+Name: system/firm/dji_scratch/src/robomaster/duss_event_msg.py
+SHA-256-Digest: LP4q6kmXegQ3oqA2piRea20D0NcN3qdgyyaZ5Twvba4=
+SHA1-Digest: Z0FeQuOAO4eh0pcGoHyYll9Jjl8=
+
+Name: system/bin/efuse_step2.sh
+SHA-256-Digest: eC6VLCkotpRnCnlWiFLbmIaCyvbioPb3ORAQlBtDEXk=
+SHA1-Digest: VMOvFmoZVBk3C3hX2cd7fINUv84=
+
+Name: system/lib/libion_lc.so
+SHA-256-Digest: vNPJJpoRZIYGnvT6jHj7ALNBCbh+jqvbUQLBOAaU3Ek=
+SHA1-Digest: dWddwypBjHL8KGhMP2JRdNkS84Y=
+
+Name: system/bin/test_m0.sh
+SHA-256-Digest: HJj8A/5+m8qNGvzII9UdbI1yON9g0HYxdHWC+clo+xo=
+SHA1-Digest: IQE8p45rB5qLmfrnECL3/AbUV3Y=
+
+Name: dji_scratch/src/robomaster/event_client.py
+SHA-256-Digest: HpJ7HUrvn741fv6RCRf0yxn+yaX1eCiKj8sJturzGPI=
+SHA1-Digest: Uwrll6Ahh5qr3hzqs94RUIPLDZA=
+
+Name: system/firm/dji_scratch/src/robomaster/multi_comm/ir.py
+SHA-256-Digest: 47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=
+SHA1-Digest: 2jmj7l5rSw0yVb/vlWAYkK/YBwk=
+
+Name: system/etc/udhcpd_wifi.conf
+SHA-256-Digest: +nIRPyZA4kZs0E3/fHWByFiFC6yBTbtZw8AKZCPxMOM=
+SHA1-Digest: UCk9Dl7ywi8VPv2lzZsX8B6iCuU=
+
+Name: dji_scratch/lib/scratch_unittest.py
+SHA-256-Digest: 4Cd6VyW95gTUkChMVq6X1q8dM5TH35t1I/CrRsXVzsQ=
+SHA1-Digest: RNeSp2d7mzGJFVyhP4uXckZuKVk=
+
+Name: system/audio/sound/media_sound_solmization_3E.wav
+SHA-256-Digest: NRC1GZaCi283UMOSMTftAq8/yiw6W1U97ly7xejkhuI=
+SHA1-Digest: EfaFNH9YJtEUpW+8YBdwlaNJIuc=
+
+Name: system/lib/libduml_ffremux.so
+SHA-256-Digest: sBbgZgjXp0ZJZwqrC3xtMJ0dBHT6XBiW+nfsdaCl1Gs=
+SHA1-Digest: QskC88ogfnhCB0ZkZw0S7HjP3es=
+
+Name: system/bin/test_wifi.sh
+SHA-256-Digest: FL171TstQnzxhaB5ypo48ORNsgCB4WJEwCjGto/b7ZY=
+SHA1-Digest: eGRpo3QNZd0IKT6ZKm8c05XEtos=
+
+Name: system/bin/aging_test.sh
+SHA-256-Digest: ZU+FlunsbARXPQB4NwXGp2Rdi4colgvRuybN6LBmEgE=
+SHA1-Digest: vC/5wjxLM+bHQw8p+OJIOecIUtI=
+
+Name: system/lib/libdji_sdr_sec.so
+SHA-256-Digest: gdNFYkCG/aTPcyxtmIVahH7I9od8bb0/o4X8CjlUhTQ=
+SHA1-Digest: fpMICQrWJbXmbfY1I9kd+9OfWKU=
+
+Name: system/audio/langJP/wifi_password_err.wav
+SHA-256-Digest: Nhe1dsWiRVtVSN4B1e2ZDujto8kfxEHNIzyaTHC/NNI=
+SHA1-Digest: JtL2ngzKaKqr3yVDVv+rgiMDz5E=
+
+Name: system/lib/libusbmuxd.so
+SHA-256-Digest: yRRvsfHFXPMgPrcPeZ6oZXH8TdgVTmPX4SR7HyZDiAc=
+SHA1-Digest: 8bg1xhItkKC1KUnaZZKtMDous3w=
+
+Name: system/lib/libGLESv1_CM.so
+SHA-256-Digest: t1+k1Y34N6xz/0Aa9wk5Yvxu7DZuST+FuGZ5eQRHKZ0=
+SHA1-Digest: F6cMWN+M2D2cd33HG67MaSpP9sQ=
+
+Name: system/firm/python_files.tar.gz
+SHA-256-Digest: I/GQB+sMAI0i9V/5GWdrZaFS7nSluSU3PIx3UuxAuFs=
+SHA1-Digest: Z7Z/k1i0Jtd57v/58g3MC1FiiIc=
+
+Name: bootarea.img
+SHA-256-Digest: IiXFdVauG8psyJ2JwgKFl9fqCw889l+TXWDWxTR4SVU=
+SHA1-Digest: UBBP5Eb3jjgTwYLX1ZHqgLM9dGw=
+
+Name: system/audio/sound/media_sound_demo_gimbal_rotate.wav
+SHA-256-Digest: W74B2n2sPfIiQXvdWP5dzM/KWOVwmDgvfnaulmhTDwY=
+SHA1-Digest: A7JmZjQToTRV9xXBNE/1CqBdWys=
+
