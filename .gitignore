@@ -24,3 +24,6 @@ blackbox_logs/
 
 # zvec-grep semantic index artifacts
 .zvec-grep/
+
+# overnight RE job output
+out/
