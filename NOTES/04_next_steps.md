@@ -2,6 +2,13 @@
 
 Ordered by expected value. Items 1–3 are the decryption critical path.
 
+> **Status update (later sessions):** items 1–3 are closed. §1 is moot — the
+> `dji_verify` decompile shows module `.pro.fw.sig` files never reach
+> `dji_verify` (`11_offline_harness_overnight.md` §10); §2 shipped and Route A
+> ran and was falsified (§6 there); §3 needs the MCU-side codebook, out of
+> reach (JTAG fused). The OTP-ladder route (§8 there) was also falsified.
+> What remains open here: §5–§6 items and the §7 git wrap-up.
+
 ---
 
 ## 0. Housekeeping status

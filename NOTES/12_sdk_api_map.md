@@ -9,7 +9,10 @@ This is the **reference** half of the pair. For the operational half — which s
 which frames to send in what order, the exact bytes for each step and the traps in a
 hand-rolled driver — see [`13_wire_driver_guide.md`](13_wire_driver_guide.md), whose payload
 builders in [`../tools/rm_move.py`](../tools/rm_move.py) are checked against the SDK's own
-packers by [`../tools/check_rm_payloads.py`](../tools/check_rm_payloads.py).
+packers by [`../tools/check_rm_payloads.py`](../tools/check_rm_payloads.py). For the
+**language-neutral contract** — the same information restated as raw ports, opcodes and
+payload structs with no Python class names, for implementing an SDK in another language —
+see [`14_raw_protocol_spec.md`](14_raw_protocol_spec.md).
 
 This closes [`03_duml_protocol.md`](03_duml_protocol.md) open item **4** ("virtual bus
 telemetry schema … the uuid → signal map is not enumerated").
@@ -429,9 +432,9 @@ sets `active` (`src/streamer.cpp:100-108`), so the client must connect *after* s
 | SDK API (gen-B) | DUML | payload | gen-A | sim |
 |---|---|---|---|---|
 | `vision.reset()` | `0x0a/0xa3` `VISION_ENABLE_SDK_FUNC` (disable path) | `u16 type` — detection-class bitmask | `Vision.vision_sdk_enable` | **S** |
-| `vision.sub_detect_info(callback)` | `0x0a/0xa3` enable + `0x0a/0xa4` push | push `0x0a/0xa4`: `u16 type`, `u8 number`, `u8 status`, `u16 errcode`, then per-detection records | `Vision.vision_sdk_enable` | **S** for `0a/a3`, **P** for `0a/a4` |
+| `vision.sub_detect_info(callback)` | `0x0a/0xa3` enable + `0x0a/0xa4` push | push `0x0a/0xa4`: `u8 type`, `u8 status`, 4 pad, `u16 errcode` @6, `u8 count` @8, then `count` × 20-byte records (`f32 x y w h` + `u32 info` for rect classes; `f32 x y theta C` + `u32` for line; marker swaps `info`/`distance` to `u16 u16`) — `ProtoVisionDetectInfo.unpack_req`, `protocol.py:1664-1723` | `Vision.vision_sdk_enable` | **S** for `0a/a3`, **P** for `0a/a4` |
 | `vision.get_status()` | `0x0a/0xa5` `VISION_GET_SDK_FUNC` | which detections are on | `Vision.vision_get_sdk_func` | **S** |
-| `vision.set_color_id(...)` | `0x0a/0xab` `VISION_LINE_DETECTION_ATTR_SET` | 6 RGB reference colours | `Vision.detection_attr_set` | **S** |
+| `vision.set_color_id(...)` | `0x0a/0xab` `VISION_LINE_DETECTION_ATTR_SET` | `u8 type`, `u8 colour` — one reference colour per call (`ProtoVisionSetColor`, 2 bytes) | `Vision.detection_attr_set` | **S** |
 | *(gen-A only)* | `0x0a/0xa8`, `0x0a/0xa9`, `0x0a/0xaa` `VISION_[CTRL\|CHASSIS_CTRL\|GIMBAL_CTRL]_PARAM_SET` | vision / chassis / gimbal PID control params | `Vision.ctrl_param_set`, `chassis_ctrl_param_set`, `gimbal_ctrl_param_set` | **—** |
 
 Enabling detection also arms the sim's `VisionEvent`, which then pushes `0x0a/0xa4` frames
@@ -490,9 +493,9 @@ host-ID list).
 
 | SDK API (gen-B) | DUML | payload | gen-A | sim |
 |---|---|---|---|---|
-| `armor.set_hit_sensitivity(s)` | `0x3f/0x07` `RM_ARMOR_VOICE_PARAMS_SET` | sensitivity | `Armor.set_hit_sensitivity` | **S** |
-| `armor.sub_hit_event(cb)` | `0x3f/0x02` `ArmorHitEventMsg` † (push) | `armor_id`, `armor_comp`, `hit_type`, `strength` | `0x3f/0xa9` `hit_event_query` (poll) | **P** for `3f/02`, gated on `enable_armor_hits`; **—** for the `3f/a9` poll |
-| `armor.sub_ir_event(cb)` | `0x3f/0x10` `IRHitEventMsg` † (push) | `hit_times` | — | **P**, gated on `enable_ir_hits` |
+| `armor.set_hit_sensitivity(s)` | `0x3f/0x07` `RM_ARMOR_VOICE_PARAMS_SET` | 19 bytes: `u8 armor_mask` + 9 × `u16` voice params | `Armor.set_hit_sensitivity` | **S** |
+| `armor.sub_hit_event(cb)` | `0x3f/0x02` `ArmorHitEventMsg` † (push) | `u8 armor_index<<4 \| hit_type`, `u16 mic_value`, `u16 mic_len` (`ProtoArmorHitEvent.unpack_req`) | `0x3f/0xa9` `hit_event_query` (poll) | **P** for `3f/02`, gated on `enable_armor_hits`; **—** for the `3f/a9` poll |
+| `armor.sub_ir_event(cb)` | `0x3f/0x10` `IRHitEventMsg` † (push) | `u8 role_id<<4 \| skill_id`, `u8 recv_dev`, `u8 recv_ir_pin` | — | **P**, gated on `enable_ir_hits` |
 | *(gen-A only)* | `0x3f/0xa9` | armor hit query + system time | `Armor.hit_event_query`, `SysTime.get_latest_sys_time` | **—** |
 
 The sim only arms these events inside `add_subscriber_node()`, and only when the
@@ -515,8 +518,8 @@ The sim only arms these events inside `add_subscriber_node()`, and only when the
 |---|---|---|---|---|
 | `robot.set_robot_mode(FREE\|GIMBAL_LEAD\|CHASSIS_LEAD)` | `0x3f/0x46` `RM_SET_TANK_WORK_MODE` | `u8 mode` 0/1/2 | `Tank.set_work_mode` | **S** |
 | `robot.get_robot_mode()` | `0x3f/0x47` `RM_GET_TANK_WORK_MODE` | — | `Tank.get_work_mode` | **S** |
-| `robot.get_version()` | `0x00/0x4f` `GetProductVersion` † | version string | — | **S** |
-| `robot.get_sn()` | `0x00/0x51` `GetSn` † | 14-byte SN | — | **S** |
+| `robot.get_version()` | `0x00/0x4f` `GetProductVersion` † | req: 9 bytes, `u8 file_type=4`, 3 zero, 4 × `0xff`; resp: `u8 retcode`, then `u16 cc` + `u8 bb` + `u8 aa` @9 → `aa.bb.cccc` | — | **S** |
+| `robot.get_sn()` | `0x00/0x51` `GetSn` † | req: `u8 type=1`; resp: `u8 retcode`, `u8 length`, pad, `length` bytes SN | — | **S** |
 | `get_module(...)` / `Module.get_version` | `0x00/0x01` `GET_DEVICE_VERSION` | per-module firmware version | `Debug.test1` | **S** |
 | `robot.initialize()` | `0x3f/0xd1` SDK mode on | `u8 enable` | `Tank.set_sdk_mode` | **S** |
 | heartbeat | `0x3f/0xd5` | empty | — | **S** |

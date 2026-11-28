@@ -28,13 +28,16 @@ status and what is still open.
 2. **Encrypted DUML payloads.** `cmd_type` bits 0–2 select an cipher id
    (0 none, 1 AES-128, 2 custom, 3 XOR, 4/5 DES, 6/7 AES-192/256). Only
    `enc=0` (`0x40`/`0xc0` flags) has been observed. The AES-128 path and its
-   key are unexplored.
+   key are unexplored — but the *key-exchange* side is now mapped:
+   `libdji_sdr_sec.so` decompiled at `11_offline_harness_overnight.md` §7.1
+   (SAAK-rooted session ladder; the on-device `data/sdr_sec_record` it needs
+   is not in any dump).
 3. **Wireless DUML (hdvt).** The mobile app/Studio path. Not captured. Related
    strings in `dji_sys`: `FW transfering fw_size:%d`, `fw_flash_program` —
    likely the module-flash transport, worth hooking.
-4. **Virtual bus telemetry schema.** `VBUS_ADD_NODE`/`VBUS_ADD_MSG` uuid lists
-   and 1/5/10 Hz frequencies are understood structurally from `rm_module.py`,
-   but the uuid → signal map is not enumerated.
+4. **Virtual bus telemetry schema.** ~~uuid → signal map not enumerated~~ —
+   **resolved**: the 15-subject uuid table and all payload layouts are
+   enumerated in `13_wire_driver_guide.md` and `14_raw_protocol_spec.md` §7.
 5. The 3-bit index field means only host IDs `x00–x07` round-trip
    (908 silently becomes 900). Any future tooling must pick a free slot in
    `x00–x07`.

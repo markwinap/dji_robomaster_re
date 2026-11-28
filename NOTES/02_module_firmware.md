@@ -22,8 +22,10 @@ offset  size  meaning
 0x1c    4     u32 = total size again                      (0x6eb20)
 0x20    4     u32 = 0
 0x24    4     u32 = 1
-0x28    8     ASCII key-ladder tag: "PRAKPUEK"
-0x30   16     per-file key blob (high entropy, differs per file)
+0x28    8     ASCII key-ladder tag: "PRAKPUEK" — the +0x2c half ("PUEK"/"IAEK")
+                is the key identifier used by dji_verify's unwrap selector
+0x30   16     per-file wrapped scramble key (high entropy, differs per file;
+                AES-CBC-decryptable under a hardcoded blob — 11 §10)
 0x40   36     NUL-padded module ID, e.g. "0400"
 0x64    4     firmware version, 4 bytes in reverse order
                    0400 v00.02.20.65 -> 41 14 02 00
@@ -328,5 +330,7 @@ Because on-device `dlopen` is broken (see `01_status.md` §5.2), the plan is to
 **emulate** `WAES_encrypt_paek` locally with Unicorn, using the static `.data`
 tables from `tools/sec/libdji_sec.so`. See `tools/waes_emu.py`.
 
-Status: the ELF section-table recovery is broken (scrambled `e_shnum`); the
-emulator does not run yet. See `04_next_steps.md` step 1.
+Status: **done** — the section-table recovery was fixed (real `shnum=24`,
+`10_waes_whitebox.md` §3) and the emulator now runs cleanly
+(`11_offline_harness_overnight.md` §1); the Route-A battery it enabled
+falsified the "WAES output == body key" hypothesis (§6 there).

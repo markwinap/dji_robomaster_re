@@ -24,9 +24,10 @@ Established across `07_cipher_mode.md`, `08_ota_0801.md` and the OTP work:
   through the confirmed `dji_derivekey` KDF
   (`AES-128-CBC-Enc(key=parent, iv=0, param‖pad-to-32)`, first 16 B), fails to map the
   `ff`/`00` padding block to its observed ciphertext under standard AES-ECB.
-* The container outer-header `+0x30` 16-byte field is a **key identifier**, not a key
-  and not a KDF output (`9d7c5067…` for `normal.img`, `5e8f7735…` for the `0801` OTA,
-  `5413fbf2…` for `0306`).
+* The container outer-header `+0x30` 16-byte field is neither a key nor a KDF output —
+  it is the **encrypted per-image scramble key** (`+0x2c` carries the key identifier;
+  unwrap chain decompiled in `11_offline_harness_overnight.md` §10). Earlier notes
+  called it a "key identifier" — superseded.
 * The boot images' *payload* (kernel + initrd) is decrypted into RAM at boot, so its
   plaintext is reachable **without** the cipher (`robot/dump_kernel_ram.py`, live
   `rootfs /`) — but the stored `KERN` is compressed, so that RAM copy is **not** a
@@ -116,7 +117,7 @@ Steps:
 2. Call `WAES_encrypt_paek(in=r0, out=r1, table=r2=0xb00a)` on chosen inputs.
 3. Test vectors, in order:
    - `00…00` (16 B) — sanity + determinism check;
-   - each outer-header `+0x30` 16-byte blob (the key identifiers);
+   - each outer-header `+0x30` 16-byte blob (the wrapped scramble-key ciphertext);
    - each inner-header `+0x17` 16-byte blob (per-family).
 4. **Success criterion:** feed each WAES output back as an **AES-128-ECB key** and
    decrypt the known repeated body blocks; a hit yields `00×16` / `ff×16`:

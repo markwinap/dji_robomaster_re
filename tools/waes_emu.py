@@ -11,7 +11,7 @@ branch to WAES_encrypt_paek.
 Both DJI binaries lie about `e_shnum` (anti-RE): the header says 40, which
 overruns the file. The loader reads the section table up to EOF instead.
 
-    python3 tools/waes_emu.py [HEX16] [--fn 0x5e44] [--table 0xb008]
+    python3 tools/waes_emu.py [HEX16] [--fn 0x5e44] [--table 0xb00a]
 """
 import argparse
 import struct
@@ -585,17 +585,24 @@ class SecEmu:
 
 # ---------------------------------------------------------------- driver
 
+# Table pointer the thunk at 0x5e44 actually passes to WAES_encrypt_real:
+# ldr r2,[pc,#4] (literal 0x51be @0x5e4c) + add r2,pc  =>  0xb00a (file 0xa00a).
+# Via the thunk r2 is recomputed, so this value only matters when calling
+# WAES_encrypt_real (0x41d4) directly.
+TABLE_VADDR = 0xb00a
 
-def waes_paek(blob, table_vaddr=0xb008, fn=0x5e44, path=LIB):
-    e = SecEmu(path)
-    return e.waes(blob, table_vaddr, fn)
+
+def waes_paek(blob, table_vaddr=TABLE_VADDR, fn=0x5e44, path=LIB):
+    w = Waes(path, table_vaddr, fn)
+    out, fault = w.enc(blob)
+    return out, w.e.log, fault
 
 
 class Waes:
     """Reusable white-box: load the .so once, snapshot the writable image, and
     restore it before every call so each encryption starts from the same state."""
 
-    def __init__(self, path=LIB, table_vaddr=0xb008, fn=0x5e44):
+    def __init__(self, path=LIB, table_vaddr=TABLE_VADDR, fn=0x5e44):
         self.e = SecEmu(path)
         self.table = table_vaddr
         self.fn = fn
@@ -623,7 +630,7 @@ class Waes:
         return e.rd(out, 16), e.fault
 
 
-def waes_many(blocks, path=LIB, table_vaddr=0xb008, fn=0x5e44, progress=None):
+def waes_many(blocks, path=LIB, table_vaddr=TABLE_VADDR, fn=0x5e44, progress=None):
     w = Waes(path, table_vaddr, fn)
     out = []
     for i, b in enumerate(blocks):
@@ -638,7 +645,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('hex16', nargs='?', default='00' * 16)
     ap.add_argument('--fn', default='0x5e44')
-    ap.add_argument('--table', default='0xb008')
+    ap.add_argument('--table', default='0xb00a')
     ap.add_argument('--lib', default=LIB)
     ap.add_argument('--trace', action='store_true')
     a = ap.parse_args()

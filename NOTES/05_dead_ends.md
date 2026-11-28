@@ -158,7 +158,7 @@ Mac nor the robot. Treat as a spurious artifact.
 
 ---
 
-## 12. ELF parsing gotchas (not dead ends, but they cost time)
+## 13. ELF parsing gotchas (not dead ends, but they cost time)
 
 * Both `dji_verify` and `libdji_sec.so` have **scrambled `e_phnum`/`e_shnum`**
   (anti-RE, header claims `e_shnum=40`). Real values: `dji_verify` phnum=8,

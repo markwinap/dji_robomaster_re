@@ -380,7 +380,8 @@ only `x00–x07` survive a round-trip (908 silently becomes 900).
 0x07  seq_hi
 0x08  cmd_type: bit7=ACK, bit6=NEED_ACK, bit5=NEED_ACK_NO_FINISH, bits0-2 enc
             (enc: 0 none, 1 AES-128, 2 custom, 3 XOR, 4/5 DES, 6/7 AES-192/256)
-0x09  cmd_set (0x3f = RM, 0 = common, 0x16 = virtual-bus)
+0x09  cmd_set (0x3f = RM, 0 = common, 0x48 = virtual-bus — 72 decimal; earlier
+             revisions of this note had 0x16 here, which is wrong)
 0x0a  cmd_id
 0x0b.. payload
 -2,-1 crc16 over everything before, init 0x3692, poly 0x1021 reflected (0x8408), lo,hi
@@ -430,7 +431,11 @@ byte-level how-to for driving the robot over either transport — endpoints, han
 payload layouts, telemetry subscribe, and the traps in a hand-rolled driver — is
 [`NOTES/13_wire_driver_guide.md`](NOTES/13_wire_driver_guide.md). Its frames are produced by
 `tools/rm_move.py` and checked against DJI's own packers by `tools/check_rm_payloads.py`;
-the network handshake itself is still **INFERENCE** (never observed on the wire).
+the network handshake itself is still **INFERENCE** (never observed on the wire). To build
+an SDK in **another language or platform**, start from
+[`NOTES/14_raw_protocol_spec.md`](NOTES/14_raw_protocol_spec.md) — the same protocol as a
+language-neutral contract: ports, frame codec, per-opcode request/response payload structs,
+telemetry data contracts and a porting checklist, with no Python class names.
 
 ### Tools
 
@@ -805,8 +810,9 @@ dji_derivekey -P 00112233445566778899aabbccddeeff -d test \
 
 **But the body cipher is a true whitebox AES (WAES)**, not a plain AES under any OTP key:
 no OTP key (raw or KDF-derived) maps the `ff`/`00` padding run of an encrypted image to its
-ciphertext under standard AES-ECB, and the container `+0x30` field is a key *identifier*
-(`9d7c5067…` for `normal.img`, `5e8f7735…` for the `0801` OTA), not a KDF output. The body
+ciphertext under standard AES-ECB, and the container `+0x30` field is not a bare key — it is
+the **AES-CBC-wrapped per-image scramble key** (`+0x2c` is the key *identifier*: `IAEK` for
+`normal.img`; unwrap chain in `NOTES/11_offline_harness_overnight.md` §10). The body
 key is baked into the whitebox table in `libdji_sec.so`, so the OTP ladder authenticates /
 derives but does not by itself decrypt the image bodies — confirmed by `tools/key_search.py`
 (2304 OTP-raw / `derive_sym_key` image×key pairs, all at the random-key baseline). The module

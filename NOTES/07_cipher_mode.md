@@ -71,5 +71,8 @@ the two `K1`/`K2` values) decrypts any of these known-plaintext pairs.  The
 practical route is still to make `dji_verify`/`libdji_sec.so` hand over the key:
 either run `dji_verify -H <sha256(otp)> -n 0400 -o out.bin <image>` on the
 device, or emulate `WAES_encrypt_paek` in `tools/waes_emu.py` (the `So` section
-recovery for `libdji_sec.so` is still broken - scrambled `e_phnum`/`e_shnum`,
-real values 8/27, `shoff=0x14168`).
+recovery for `libdji_sec.so` was still broken at the time of this note —
+scrambled `e_phnum`/`e_shnum`. The real `libdji_sec.so` values are **8/24**,
+`shoff=0x14168`; the `27` recorded here is the *`dji_verify`* value, wrongly
+applied to both. Corrected tables + the working harness: `10_waes_whitebox.md`
+§3, `11_offline_harness_overnight.md` §1.)

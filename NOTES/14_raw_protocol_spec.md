@@ -1,0 +1,601 @@
+# 14. Raw protocol specification — language-neutral wire contract
+
+The **protocol contract** for controlling the robot without DJI's Python code: transports,
+ports, frame codec, addressing, session state machine, every command's request/response
+payload as raw byte structs, and every telemetry subject as a raw struct. No SDK class or
+method names appear in the normative tables — implement this file in any language on any
+platform and you have a working SDK.
+
+Markers, same as the rest of the repo:
+
+* **VERIFIED** — byte-confirmed by two independent implementations (DJI's deployed
+  on-robot SDK vs the `robomaster_sim` server), by a live capture, or pinned by
+  [`../tools/check_rm_payloads.py`](../tools/check_rm_payloads.py).
+* **INFERENCE** — derived from one implementation's source, never seen on the wire.
+* **GUESS** — plausible, untested.
+
+Provenance for every row lives in the companions; this file is the contract, they are the
+evidence:
+
+| Companion | Role |
+|---|---|
+| [`12_sdk_api_map.md`](12_sdk_api_map.md) | where each layout was derived from (DJI SDK sources, 97-row opcode cross-reference, bugs) |
+| [`13_wire_driver_guide.md`](13_wire_driver_guide.md) | worked hex frames, sim behaviour, 29-item gotcha checklist |
+| [`../README.md`](../README.md) §"DUML protocol" | the live-verified frames and CRC tables |
+| [`../tools/rm_move.py`](../tools/rm_move.py) | a reference implementation of this spec (stdlib Python, no DJI code) |
+
+Conventions: all integers **little-endian** unless a row says otherwise — the only
+exception in the whole protocol is the ToF distance field (§7 #13). `u8 u16 u32 i16 f32`
+are unsigned/signed integers and IEEE-754 float. "C→R" = client→robot, "R→C" =
+robot→client. Payload offsets are from the start of the **payload** (frame header in §4).
+A payload table describes the request unless a `Response` row is given.
+
+§6 layouts were re-audited against the upstream network-SDK packers (`protocol.py` of
+`dji-sdk/RoboMaster-SDK`; the clone is not vendored — `check_rm_payloads.py --sdk <clone>`
+pins the reference builders against it, 45/45 at the time of writing).
+
+---
+
+## 1. Transports and ports
+
+Two independent transports carry the identical DUML frames of §4.
+
+### 1.1 On-device message bus (VERIFIED live)
+
+Run *on* the robot. Abstract Unix **DGRAM** sockets, name `@/duss/mb/0xNNN` (leading NUL
+byte, then the literal path). `NNN = hex((host//100)*256 + host%100)` — the host ID's two
+decimal fields read as hex digits: host 906 → `@/duss/mb/0x906`, host 900 →
+`@/duss/mb/0x900`. VERIFIED: bind `0x906`, send to `0x900`, live ACK back
+([`../README.md`](../README.md) §"Live-verified exchanges").
+
+* No handshake, no heartbeat, no SDK-mode negotiation for *queries*; the bus router
+  relays directly. **Actuation still requires SDK mode** (§6.3 `3f/d1`) — INFERENCE.
+* The responder only answers senders whose packid decodes to a known host (906 works,
+  unknown 902 is silently dropped, no NACK). No authentication.
+* Observed bindings: `0x0` router, `0x100` camera, `0x900` hdvt (the command target),
+  `0x905` scratch service, `0x1107` vision, `0x1d00` blackbox.
+
+### 1.2 Network (over WiFi AP / WiFi STA / USB RNDIS)
+
+| Port | Proto | Role | Status |
+|---|---|---|---|
+| **20020** | UDP | DUML command + telemetry channel (everything in §6–§8) | INFERENCE on hardware (DJI client constant + sim); VERIFIED on sim |
+| **30030** | UDP | connection proxy — answers `3f/d4` only | INFERENCE on hardware; VERIFIED on sim |
+| 10100–10500 | UDP | the **client's** bound port, announced inside `3f/d4`; the client must bind it itself — the robot never picks it | VERIFIED (both implementations) |
+| 40927 | UDP broadcast | robot advertises its **SN as a plain string** (STA-mode discovery) | INFERENCE/VERIFIED-on-sim |
+| 45678 | UDP broadcast | encrypted `STAConnInfo` blob: header `u16 sof == 0x5a5b` big-endian + app id, then encrypted body | body format not cracked; blob structure VERIFIED-on-sim |
+| 39393 | UDP | the robot's *own* bind port for the two broadcasts above | VERIFIED (sim) |
+| **40921** | TCP (default) | H.264 video stream, direction R→C | INFERENCE on hardware; VERIFIED on sim |
+| **40922** | TCP | audio stream (48 kHz mono s16), R→C | INFERENCE; sim never opens it |
+| 21 | TCP | FTP — upload custom audio before `3f/b3` playback | VERIFIED (robot runs busybox `ftpd -w /ftp`) |
+| 20212 | TCP | seen listening on the real robot, **not** the SDK port — unresolved; do not assume the command channel is TCP | open question (`12` §8 item 8) |
+
+Robot addresses: **AP mode** `192.168.2.1` (robot is the AP), **RNDIS/USB**
+`192.168.42.2`, **STA** — discover via 40927/45678. A TCP variant of the command channel
+exists in one client implementation (`proto_type='tcp'`), but the sim cannot serve it and
+it has never been observed: **INFERENCE**. Plan for UDP.
+
+---
+
+## 2. Frame codec (DUML v1)
+
+Every packet on either transport, 11-byte header + payload + 2-byte trailer:
+
+```
+0x00  0x55              SOF
+0x01  len_lo       \    total frame length incl. header and crc16, 10 bits, bit10 always set
+0x02  len_hi(2b)   /    len = 13 + len(payload)
+0x03  crc8                over bytes 0x00..0x02
+0x04  sender packid       §3
+0x05  receiver packid
+0x06  seq_lo
+0x07  seq_hi              u16; reference client counts 10000..20000 and wraps
+0x08  attri               table below
+0x09  cmd_set             §5
+0x0a  cmd_id
+0x0b… payload
+-2,-1 crc16               over everything before, appended lo byte first
+```
+
+CRC parameters (VERIFIED — standalone tables in
+[`../tools/duml_crc_tables.py`](../tools/duml_crc_tables.py) are byte-identical, 256/256
+entries, to DJI's own tables shipped in the OTA package):
+
+| | poly | reflected | init | scope |
+|---|---|---|---|---|
+| CRC-8 | `0x31` | `0x8c` | `0x77` | header bytes 0..2 |
+| CRC-16 | `0x1021` | `0x8408` | `0x3692` | all bytes before the trailer |
+
+`attri` byte:
+
+| bit(s) | meaning |
+|---|---|
+| 7 | `is_ack` — set on replies |
+| 6:5 | need-ack: `01` (0x40) ack when finished, `10` (0x20) ack immediately, `11` (0x60) both, `00` none |
+| 4:3 | unused |
+| 2:0 | cipher id: 0 none, 1 AES-128, 2 custom, 3 XOR, 4/5 DES, 6/7 AES-192/256 — **only 0 has ever been observed** |
+
+Frame-level rules a new implementation must follow:
+
+* **Match replies on `seq` + `(cmd_set, cmd_id)`, and test only bit 7 of `attri`.**
+  The firmware's ACK carried `attri 0xc0` (is_ack **and** need-ack 2) while the sim
+  answers the same request with `0x80`, and a no-ack request gets an *unflagged* `0x20`
+  reply. Never compare the whole byte. VERIFIED (one live frame + sim source).
+* Several fire-and-forget commands (velocity `3f/21`, wheel speed `3f/20`, gimbal speed
+  `04/0c`, LED `3f/33`) are sent by DJI's own client with `attri 0x00` and **no ack is
+  awaited**. Send `0x40` if you want a correlatable reply; the robot answers either way.
+* Whether the real firmware validates crc16 is **GUESS (yes)** — the sim does not check
+  it, so the sim cannot validate your CRC code.
+
+Live-verified pair (host 906→900, `3f/47` get work mode):
+
+```
+TX 550d0433c9090100403f4750ef
+RX 550f04a209c90100c03f470011cc95      payload [0x00, 0x11]
+```
+
+---
+
+## 3. Addressing
+
+The header carries an 8-bit **packid**, not a host id:
+
+```
+packid = (module & 0x1f) | ((instance << 5) & 0xe0)      module ≤ 31, instance ≤ 7
+host id (label) = module*100 + instance                   decimal, for humans only
+```
+
+Only `instance ≤ 7` survives a round-trip: host 908 silently decodes as 900. The client
+occupies host **906** (SDK-script slot) → packid **`0xc9`**; the default command target is
+host **900** (hdvt relay) → packid **`0x09`**. The vbus `node_id` field (§6.8, §7) is
+this same packid byte, not 906.
+
+| module / role | host id | packid | | module / role | host id | packid |
+|---|---|---|---|---|---|---|
+| camera | 100 | `0x01` | | vision | 1707 | `0xf1` |
+| mobile app | 200 | `0x02` | | TOF sensors | 1800–1804 | `0x12`…`0x92` |
+| chassis | 306 | `0xc3` | | sensor adapters | 2200–2207 | `0x16 + i<<5` |
+| chassis serial | 300 | `0x03` | | blaster / gun | 2300 | `0x17` |
+| gimbal | 400 | `0x04` | | armor / on-board LEDs | 2400–2406 | `0x18 + i<<5` |
+| FC / system | 801 | `0x28` | | servos | 2500–2504 | `0x19 + i<<5` |
+| hdvt / air unit — **default receiver** | 900 | `0x09` | | gripper | 2701 | `0x3b` |
+| scratch system | 905 | `0xa9` | | robotic arm | 2702 | `0x5b` |
+| **SDK client (us)** | **906** | **`0xc9`** | | blackbox | 2900 | `0x1d` |
+| battery | 1100 | `0x0b` | | AI module | 1501 | `0x2f` |
+| ESCs | 1200–1203 | `0x0c,0x2c,0x4c,0x6c` | | | | |
+
+Some commands are addressed to the module's own packid instead of the default target —
+sensor-adapter reads use receiver `host(22, id)`, and `3f/b7` embeds a servo host byte
+*inside* the payload (§6.3). Everything else goes to `0x09`.
+
+---
+
+## 4. cmdset inventory
+
+| cmd_set | name | carries |
+|---|---|---|
+| `0x00` | COMMON | version, SN |
+| `0x02` | CAMERA | photo, zoom, white balance |
+| `0x03` | FC | legacy flight-controller push subscribe (`03/14` req → `03/c1` push; dead in the network generation, §7) |
+| `0x04` | GIMBAL | gimbal speed / suspend / mode |
+| `0x0a` | VISION | colour / robot detection |
+| `0x24` | PERCEPTION | TOF ranging ctrl (on-device SDK only) |
+| `0x33` | ROBOTIC_ARM_SUB | gripper / servo / arm direct control + queries |
+| `0x3f` | RM | the catch-all: chassis, blaster, LEDs, sound, SDK mode, stream, serial, sensors |
+| `0x48` | VIRTUAL_BUS | telemetry subscribe / publish |
+
+(The root README once spelled the virtual-bus cmdset `0x16` — corrected in place; the
+constant is 72 = `0x48`, confirmed in both implementations.)
+
+---
+
+## 5. Session state machine
+
+Ordering is **INFERENCE** (never observed end-to-end on the network; derived from two
+independent client implementations). Each individual frame is VERIFIED at byte level.
+On the on-device bus, skip steps 0–2 and the heartbeat.
+
+```
+DISCONNECTED
+  │ (STA mode only) listen 40927 for the SN string, or 45678 for the STAConnInfo blob
+  ▼
+[1] 3f/d4 SET_SDK_CONNECTION ── to 30030, from a throwaway socket
+  ▼
+bind the port you announced (10100–10500); all further traffic from this one socket
+  │
+[2] 48/01 VBUS_ADD_NODE ── to 20020          ← pins the push endpoint (source addr of this datagram)
+  ▼
+[3] 3f/d5 HEARTBEAT every 1 s, forever        ← 3 s of silence kills the session: subscriptions, actions, stream
+  │
+[4] 3f/d1 SDK_MODE = 1                        ← hard prerequisite for actuation on hardware
+  ▼
+ACTIVE  ── commands §6, subscriptions §7, streams §8
+  │
+[5] teardown: 48/04 per subscription, 48/02 node reset, 3f/d1 = 0
+```
+
+Hard rules discovered on both server implementations:
+
+* **The push destination is pinned exactly once, by `48/01`** — the source address of
+  that datagram. Every later push (telemetry, action progress, events) goes there. Keep
+  one socket for the whole session; rebinding or NAT re-mapping silently strands
+  telemetry.
+* **Re-running `48/01` cancels any running action** and clears prior subscriptions.
+  Re-issue actions *after* the node registration.
+* **`3f/d1 = 0` clears all subscriptions** — never use it as a polite logout.
+* Heartbeat gap > 3 s ⇒ server drops the session (stops streams, stops actions, clears
+  publishers). The on-device SDK has no heartbeat at all.
+
+---
+
+## 6. Command reference
+
+Every opcode any implementation is known to use. "legacy-only" = present only in the
+on-device SDK generation; "client-dead" = defined in the network SDK but never sent by
+it. Response payloads are given where they were captured from source; `retcode` at
+payload offset 0 is the universal success byte (`0` = ok). Where a response is marked
+*not captured*, parse the retcode and treat the rest as opaque until verified.
+
+### 6.1 cmdset `0x00` — identity
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `01` | GET_DEVICE_VERSION | C→R | *(empty)* | 30 bytes; the client re-reads bytes 0..3 as four version fields — the retcode slot **doubles as the first version byte** (known quirk, §9) |
+| `4f` | GET_PRODUCT_VERSION | C→R | 9 bytes: `u8 file_type` (constant 4), 3 zero bytes, then four `0xff` bytes — odd but constant | `u8 retcode`, then at payload offset 9: `u16 cc`, `u8 bb`, `u8 aa` → version `aa.bb.cccc` |
+| `51` | GET_SN | C→R | `u8 type` (constant 1) | `u8 retcode`, `u8 length`, `u8` pad, then `length` bytes of SN string |
+
+### 6.2 cmdset `0x02` — camera
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `01` | CAPTURE | C→R | *(empty)* | `u8 retcode` |
+| `34` | SET_ZOOM_PARAM | C→R | 5 bytes: `u8 enable<<3 \| digital_type`, three zero bytes, `i16 value` at offset 4 | `u8 retcode` |
+| `35` | GET_ZOOM | C→R | *(empty)* | client-dead; the client's parser reads nothing, response never captured |
+| `2c` | SET_WHITE_BALANCE | C→R | `u8 type` (0 auto, 6 manual), `u8 temp1`, `u8 temp2`, `i16 tint` at offset 3 | `u8 retcode` |
+| `02` `10` `20` | RECORD / SET_WORKMODE / SET_SCENE_MODE | C→R | legacy-only; payloads not captured | — |
+
+### 6.3 cmdset `0x04` — gimbal (direct control)
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `0c` | GIMBAL_EXT_CTRL_ACCEL | C→R | `i16 yaw_spd`, `i16 roll_spd`, `i16 pitch_spd`, `u8 ctrl` (constant `0xdc`) — 8-byte request, byte 7 padding | no ack awaited — send `attri 0x00`/`0x40` |
+| `0d` | GIMBAL_SUSPEND_RESUME | C→R | `u16 magic` — **`0x2ab5` = suspend, `0x7ef2` = resume** | `u8 retcode` |
+| `4c` | GIMBAL_SET_MODE | C→R | `u8 work_mode`, `u8 recenter` | client-dead |
+| `1e` | GIMBAL_DEGREE_INFO_SUBSCRIBE | C→R | legacy-only subscribe; push arrives as `04/05` | — |
+| `68` | GIMBAL_ROTATE_EXP_CMD | C→R | legacy-only compound motion; not captured | — |
+
+### 6.4 cmdset `0x0a` — vision
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `a3` | VISION_FUNC_ENABLE | C→R | `u16 class_mask` — bitmask of detection classes to enable/disable | `u8 retcode`; on failure a `u16 error` follows |
+| `a4` | VISION_DETECT_PUSH | R→C push | `u8 type`, `u8 status`, 4 pad bytes, `u16 errcode` at offset 6, `u8 count` at offset 8, then `count` × 20-byte records — rect classes (0 shoulder, 1 person, 2 gesture, 5 marker, 7 robot): `f32 x y w h` + `u32 info` (marker: `u16 info` + `u16 distance`); line class (4): `f32 x y theta C` + `u32 info`. Coordinates normalised | — |
+| `a5` | VISION_FUNC_GET | C→R | *(empty)* | `u8 retcode`, enabled-class state — layout not captured |
+| `ab` | VISION_LINE_ATTR_SET | C→R | `u8 type`, `u8 colour` — sets one reference colour at a time | `u8 retcode` |
+| `a8` `a9` `aa` | VISION/CHASSIS/GIMBAL_CTRL_PARAM_SET | C→R | legacy-only PID params; not captured | — |
+
+### 6.5 cmdset `0x24` — TOF ctrl (legacy-only)
+
+`24/20` measure on/off, push `24/21`. The network generation gets TOF as a vbus subject
+instead (§7 #13) — prefer that. Payloads not captured.
+
+### 6.6 cmdset `0x33` — arm / gripper / servo (direct)
+
+Receiver for these commands is the **chassis host** (packid `0xc3`), not the default
+`0x09`. The `id` field inside each payload is likewise not an index but the module's
+**packid** — e.g. gripper `packid(27,1) = 0x3b`, servo n `packid(25,n)`.
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `11` | GRIPPER_CTRL | C→R | `u8 gripper_packid` (`0x3b`), `u8 control` (0 = stop, 1 = open, 2 = close), `u16 power` | `u8 retcode` |
+| `12` | GRIPPER_STATUS_GET | C→R | `u8 gripper_packid` — legacy-only | not captured |
+| `13` | ARM_MOVE_CTRL | C→R | non-task arm move: same as `3f/b5` minus `action_id`/ctrl byte — legacy quirk, prefer `3f/b5` | — |
+| `14` | ARM_POSITION_GET | C→R | *(empty)* | `u8 retcode`, joint angles — layout not captured |
+| `15` | SERVO_ANGLE_GET | C→R | `u8 servo_packid` | `u8 retcode`, angle — layout not captured |
+| `16` | SERVO_MODE_SET | C→R | `u8 servo_packid`, `u8 mode` | `u8 retcode` |
+| `17` | SERVO_DATA_SET | C→R | `u8 servo_packid`, `u8 enable`, `i16 speed` | `u8 retcode` |
+| `18` | ARM_MOVE_STOP | C→R | `u8 id` — legacy-only | — |
+| `b7` | *(bug artifact)* | — | a legacy stop path emits this wrong-cmdset twin of `3f/b7`; **do not implement or send it** | — |
+
+### 6.7 cmdset `0x3f` — RM (chassis, shooter, LEDs, sound, session, serial, sensors)
+
+**Session / identity**
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `d1` | SDK_MODE_SET | C→R | `u8 enable` (1 on, 0 off) | `u8 retcode`. Off clears all subscriptions |
+| `d4` | SET_SDK_CONNECTION | C→R | see below — sent to **30030** | see below |
+| `d5` | HEARTBEAT | C→R | *(empty)* | `u8 retcode` (not captured); send at 1 Hz |
+| `d2` | STREAM_CTRL | C→R | `u8 ctrl` (1 = camera-SDK mode, 2 = video, 3 = audio), `u8 conn<<4 \| state` (conn 0 = WiFi, 1 = RNDIS; state 0 = stop, 1 = start), `u8 resolution` (0 = 720p, 1 = 360p, 2 = 540p) | `u8 retcode`; stream endpoint behaviour in §8 |
+| `46` | ROBOT_MODE_SET | C→R | `u8 mode` (0 free, 1 gimbal-lead, 2 chassis-lead) | `u8 retcode` |
+| `47` | ROBOT_MODE_GET | C→R | *(empty)* | `u8 retcode`, `u8 mode` — **live-verified**: `[0x00, 0x11]` |
+| `1c` | GET_SPEAKER_VOLUME | C→R | *(empty)* | `u8 retcode`, `u8 volume` — **live-verified**: `[0x00, 0x50]` = 80 |
+| `d6` | GAME_MSG push (competition system) | R→C | `u8` reserved, `u8 len`, then `len` payload bytes — never requested by the client | — |
+| `db` | UWB module event push | R→C | `u8 id`, 6 × `f32` (position xyz, velocity xyz), 3 × `u8` (eop xyz) — 28 bytes; client-dead, never requested | — |
+| `e9` `ea` | AI-module init / events | C→R | client-dead; not captured | — |
+
+`3f/d4` request (to port 30030):
+
+```
+0  u8   control        always 0
+1  u8   host           always 0 (addressing lives in the frame header)
+2  u8   connection     0 = WiFi AP, 1 = WiFi STA, 2 = RNDIS
+3  u8   protocol       0 = udp, 1 = tcp
+4  u8[4] ip            client address; 0.0.0.0 = "use the source of this datagram"
+8  u16  port           client listen port in 10100–10500 — the client must bind it itself
+```
+
+`3f/d4` response: `u8 retcode`, `u8 state` (0 = accept, 1 = **reject, service busy**,
+2 = config IP follows), then `u8[4] ip` when `state == 2` — the robot echoing back where
+it sees the client from.
+
+**Chassis**
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `20` | WHEEL_SPEED_SET | C→R | `i16 w1, w2, w3, w4` rpm, ±1000, order RF, LF, LR, RR — **pack `w1, −w2, −w3, w4`**: the user convention "all four positive = forward" requires exactly one negation of w2/w3 on the wire | no ack awaited |
+| `21` | SPEED_SET | C→R | `f32 x` m/s ±3.5 (fwd +), `f32 y` m/s ±3.5 (left +), `f32 z` **deg/s** ±600 (CCW +) — not rad/s | no ack awaited |
+| `25` | POSITION_SET (action) | C→R | see below | `u8 retcode`, `u8 accept` (0 = will run, non-zero = refused/failed — the two failure codes collapse, §9) |
+| `2a` | CHASSIS_ACTION_PUSH | R→C push | 9 bytes: `u8 action_id`, `u8 percent` 0–100, `u8 action_state`, `i16 pos_x` cm, `i16 pos_y` cm, `i16 pos_z` 0.1° | — |
+| `28` | SPEED_MODE_SET (stick overlay) | C→R | `u8 mode` | `u8 retcode` |
+| `19` | WORK_MODE_SET | C→R | `u8 mode` — client-dead | `u8 retcode` |
+| `22` `24` | FOLLOW_MODE_SET / GROUND_MODE_SET | C→R | legacy-only; not captured | — |
+| `26` | *(dead)* | — | `u8 w1..w4` wheel speeds — defined in both stacks, handler disabled in one, sender never uses it — **do not implement** | — |
+| `2b` `3c` | PWM_FREQ_SET / PWM_VALUE_SET | C→R | 13 bytes: `u8 channel_mask`, then 6 × `u16` at offset 1 (**unaligned**) — freq Hz / percent | `u8 retcode` |
+| `29` | ATTITUDE_EVENT push | R→C | legacy receive-only channel; superseded by vbus `attitude` (§7 #3) | — |
+
+`3f/25` POSITION_SET request — note the two **affine-encoded speed caps**, the most
+commonly botched fields (VERIFIED: two independent implementations agree):
+
+```
+0   u8    action_id          client-chosen, echoed by the progress push
+1   u8    action_ctrl | push_freq<<2     ctrl 0 = start, 1 = cancel; freq 0/1/2 = 1/5/10 Hz
+2   u8    ctrl_mode          constant 0
+3   u8    axis_mode          constant 0
+4   i16   pos_x              metres ×100 (cm), ±5.0
+6   i16   pos_y              metres ×100 (cm), ±5.0
+8   i16   pos_z              yaw degrees ×10 (0.1°), ±1800
+10  u8    vel_xy_max         encode int(160*v − 70) for v ∈ [0.5, 2] m/s; decode (raw+70)/160
+11  i16   agl_omg_max        encode int(w*10) for w ∈ [10, 540] deg/s; decode raw/10
+```
+
+**Gimbal (task mode)**
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `b0` | GIMBAL_DEGREE_SET (action) | C→R | see below | `u8 retcode`, `u8 accept` |
+| `b2` | GIMBAL_RESET_POSITION (action) | C→R | `u8 action_id`, `u8 ctrl\|freq<<2`, `u8 valid` (bit0 yaw, bit1 roll, bit2 pitch), `u16 yaw_spd`, `u16 roll_spd`, `u16 pitch_spd` deg/s | `u8 retcode`, `u8 accept` |
+| `b1` | GIMBAL_ACTION_PUSH | R→C push | 9 bytes: `u8 action_id`, `u8 percent`, `u8 action_state`, `i16 yaw`, `i16 roll`, `i16 pitch` — all angles 0.1° | — |
+
+`3f/b0` request:
+
+```
+0   u8    action_id
+1   u8    action_ctrl | push_freq<<2
+2   u8    bit0 yaw_valid | bit1 roll_valid | bit2 pitch_valid | coordinate<<3
+3   i16   yaw     0.1°: ±250 absolute, ±500 relative
+5   i16   roll    0.1°
+7   i16   pitch   0.1°: [−20, 35] absolute, [−55, 55] relative
+9   u16   error
+11  u16   yaw_speed    deg/s 0–540
+13  u16   roll_speed
+15  u16   pitch_speed
+```
+
+`coordinate` values: `0` NED, `1` CUR (relative to current), `2` CAR, `3` PNED,
+`4` YCPN, `5` YCPO. Absolute vs relative targets use the **same opcode** — only this
+field and the applicable limits differ.
+
+`action_state` enum (push byte 2): `0` running, `1` succeed, `2` failed, `3` started;
+the server side also has `4` undefined, `5` rejected, `6` stopped. One client masks this
+byte `& 0x3` on the gimbal path only — match on 0/1/2 and treat anything else as
+terminal. Cancellation: re-send the same opcode with `action_ctrl = 1` (the network
+client never sends it; the sim does not implement it and replies with an
+**uninitialised** accept byte — ignore it).
+
+**Shooter**
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `51` | SHOOT_CMD | C→R | `u8 type<<4 \| times` — type 0 = gel/water, 1 = IR; `times` 1–15 | `u8 retcode` |
+| `55` | GUN_LED_SET | C→R | `u8 mode<<4 \| effect`, `u8 r`, `u8 g`, `u8 b`, `u8 times`, `u16 t1`, `u16 t2` | `u8 retcode` |
+
+The trigger and pellet-hopper motors are **not reachable** through the protocol at all.
+
+**LEDs** — one opcode for every RGB LED on the robot.
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `33` | SYSTEM_LED_SET | C→R | see below | `u8 retcode` |
+
+```
+0   u32   comp_mask      bit0 bottom back, bit1 bottom front, bit2 bottom left,
+                         bit3 bottom right, bit4 top left, bit5 top right (0x3f = all)
+4   i16   led_mask       0xff = all individual LEDs (used for gimbal LEDs)
+6   u8    ctrl_mode<<4 | effect_mode   0 off, 1 on, 2 pulse, 3 flash, 4 breath, 5 scrolling
+7,8,9 u8  r, g, b
+10  u8    loop           ignored by hardware and sim — both force it true
+11  i16   t1 ms          the two half-periods of the effect
+13  i16   t2 ms
+```
+
+**Sound**
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `b3` | PLAY_SOUND_TASK (action) | C→R | `u8 action_id`, `u8 task_ctrl\|push_freq<<2`, `u32 sound_id`, `u8 play_ctrl` (0 stop, 1 interrupt, 2 merge, 3 ignore-if-playing), `u16 interval` ms, `u8 play_times` | `u8 retcode`, `u8 accept` |
+| `b4` | SOUND_TASK_PUSH | R→C push | progress, same 3-byte header as the action pushes above | — |
+| `1a` | PLAY_SOUND | C→R | legacy immediate variant; not captured | — |
+
+Built-in `sound_id` values are not enumerated in any available source. Custom audio:
+upload a WAV via FTP (port 21) to `/python/sdk_audio_N.wav`, then play with
+`sound_id = 0xE0 + n` (48 kHz mono s16).
+
+**Arm / servo (task mode)**
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `b5` | ARM_POSITION_TASK (action) | C→R | `u8 action_id`, `u8 ctrl\|freq<<2`, `u8 id`, `u8 mode` (0 relative, 1 absolute), `u8 mask` (always `0x3`), `i32 x` mm (front), `i32 y` mm (up), `i32 z` mm (always 0) | `u8 retcode`, `u8 accept` — the only action whose accept byte keeps all three codes |
+| `b6` | ARM_TASK_PUSH | R→C push | progress | — |
+| `b7` | SERVO_ANGLE_TASK (action) | C→R | `u8 action_id`, `u8 ctrl\|freq<<2`, `u8 servo_host_packid` (= `packid(25, id)` — a host byte **inside** the payload), `i32 value` | `u8 retcode`, `u8 accept` |
+| `b8` | SERVO_TASK_PUSH | R→C push | progress | — |
+
+**Chassis serial passthrough (USART on the expansion port)**
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `c0` | UART_CONFIG | C→R | `u8 stop<<7 \| odd_even<<5 \| data_bits<<3 \| baud`, `u8 0xff`, `u16 rx_size`, `u16 tx_size` | `u8 retcode` |
+| `c1` | UART_MSG | C→R **and** R→C push | `u8 msg_type`, `u16 msg_len`, then raw bytes | `u8 retcode` outbound; inbound pushes carry the same struct |
+| `c2` | UART_STATUS_PUSH | R→C | legacy-only; not captured | — |
+
+**Sensors**
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `f0` | SENSOR_ADAPTER_GET | C→R | `u8 port` (1–2); the adapter `id` (1–8) selects the **receiver packid** `packid(22, id)`, it is not in the payload | `u8 retcode`, `u8 port`, `u16 adc`, `u8 io`, `u32 time` — one server implementation drops the `port` byte (known bug); parse defensively |
+| `f1` `f2` | SENSOR_ADAPTER_PARAM SET/GET | C→R | legacy-only; not captured | — |
+| `f3` | SENSOR_ADAPTER_IO_EVENT push | R→C | legacy-only; not captured | — |
+
+**Armor / hit events**
+
+| id | name | dir | payload |
+|---|---|---|---|
+| `02` | ARMOR_HIT_EVENT push | R→C | `u8 armor_index<<4 \| hit_type`, `u16 mic_value`, `u16 mic_len` — 5 bytes |
+| `10` | IR_HIT_EVENT push | R→C | `u8 role_id<<4 \| skill_id`, `u8 recv_dev`, `u8 recv_ir_pin` — 3 bytes |
+| `07` | ARMOR_VOICE_PARAMS_SET | C→R | 19 bytes: `u8 armor_mask`, then 9 × `u16` voice-sensitivity params (energy en/ex, len max/min/silence, peak count/min/ave/final) |
+| `a9` | SCRIPT_LOCAL_SUB (hit query / system time) | C→R | legacy poll; not captured |
+
+### 6.8 cmdset `0x48` — virtual bus
+
+| id | name | dir | request payload | response |
+|---|---|---|---|---|
+| `01` | ADD_NODE | C→R | `u8 node_id` (= our packid, `0xc9`), `u32 version` = `0x03000000` | `u8 retcode`, `u8 pub_node_id` — retcode `0x50` also counts as success in one client |
+| `02` | NODE_RESET | C→R | `u8 node_id` | tears down the whole session |
+| `03` | ADD_MSG (subscribe) | C→R | see below | `u8 retcode`, `u8 pub_node_id`, `u8 ack_sub_mode`, `u8 ack_msg_id`, `u32 ack_err_uid` — 8 bytes total; `ack_err_uid` carries only the low 32 bits of a rejected uuid |
+| `04` | DEL_MSG | C→R | `u8 sub_mode`, `u8 node_id`, `u8 msg_id` — **starts with sub_mode**, unlike `03` | `u8 retcode` |
+| `08` | PUSH_PERIOD_MSG | R→C push | `u8 sub_mode`, `u8 msg_id`, then subject bytes (§7) | — |
+
+`48/03` request:
+
+```
+0  u8    node_id        our packid
+1  u8    msg_id         client handle; unique per subscription (reference client: 20..255)
+2  u8    flags          bit0 timestamp, bit1 stop_when_disconnect
+3  u8    sub_mode       0 = periodic
+4  u8    sub_data_num   N
+5  u64×N sub_uid_list   subject uuids (§7), little-endian
+    u16   sub_freq      Hz — 1/5/10 (20/50 accepted); 0 means NEVER publish, not "default"
+```
+
+**Send exactly one uuid per request, with a fresh `msg_id`.** The count/list is honoured
+by neither end: one server's publisher map is keyed `(node_id, msg_id)` and extra uuids
+are silently dropped (retcode still 0); the reference client always packs N=1. `msg_id`
+is the **only** field naming the subject in the resulting pushes — pushes re-echo the
+subscribe request's `seq_id`, so sequence numbers cannot demultiplex or de-duplicate
+them. Cadence: first push immediate, then every `1/sub_freq` s; a stalled server emits a
+catch-up burst.
+
+---
+
+## 7. Telemetry subject data contracts
+
+Subscribe with `48/03` + a uuid; read the body of `48/08` pushes after the 2-byte
+`sub_mode`/`msg_id` header. All fifteen layouts below are **VERIFIED** — two independent
+implementations (a packer and a decoder) agree byte-for-byte, pinned by
+[`../tools/check_rm_payloads.py`](../tools/check_rm_payloads.py). Sizes are payload bytes
+after that header.
+
+| # | subject | uuid | B | wire layout, little-endian unless noted |
+|---|---|---|---|---|
+| 1 | velocity | `0x0002000949a4009c` | 24 | `f32×6` vgx vgy vgz vbx vby vbz — first three m/s ground frame, last three body frame; the two z terms are deg/s (one server negates both y terms and hard-writes the two z terms to 0) |
+| 2 | position | `0x00020009eeb7cece` | 12 | `f32×3` x y yaw — x, y metres; the third field: one reader expects 0.1°, one writer emits constant 0 (ground robot has no yaw here). Treat as unreliable |
+| 3 | attitude | `0x000200096b986306` | 12 | `f32×3` yaw pitch roll — **degrees**; sign conventions vary by server (one negates yaw and pitch) |
+| 4 | imu | `0x00020009a7985b8d` | 24 | `f32×6` acc_x acc_y acc_z gyro_x gyro_y gyro_z — acc in **g**; gyro units disputed (one writer emits rad/s despite a deg/s comment). No magnetometer |
+| 5 | esc | `0x00020009c14cb7c5` | 36 | `i16×4` rpm (−8192..8191), `i16×4` wheel angle (0..32767 ≈ 0..2π), `u32×4` timestamp (600 units/s), `u8×4` state — order RF, LF, LR, RR with LF and LR negated for speed *and* angle (same single negation as `3f/20`) |
+| 6 | battery | `0x000200096862229f` | 10 | `u16` adc, `i16` temperature, `i32` current, `u8` percent, `u8` reserved |
+| 7 | chassis_mode | `0x000200094fcb1146` | 2 | `u8` mis_cur_type, `u8` sdk_cur_type (robot mode enum; one server comments 8 = stopped, 5 = moving for its internal value) |
+| 8 | sbus | `0x0002000988223568` | 33 | `u8` connect_status, `i16×16` RC channels — no public client API uses it; one server leaves the channels uninitialised |
+| 9 | servo | `0x000200095f0059e7` | 17 | `u8` bit i = servo i valid, then `u16×4` speed, `u16×4` angle — one reader unpacks these signed, one writer writes them unsigned |
+| 10 | arm | `0x0002000926abd64d` | 9 | byte 0 unused, `u32` pos_x, `u32` pos_y — **millimetres**, same axes as `3f/b5` |
+| 11 | gripper | `0x00020009124d156a` | 1 | `u8` status: 0 normal, 1 opened, 2 closed |
+| 12 | gimbal_pos | `0x00020009f79b3c97` | 9 | `i16×4` yaw_ground pitch_ground yaw pitch — all 0.1°; then `u8` flags = `(return_center << 2) \| option_mode` |
+| 13 | tof | `0x0002000986e4c05a` | 21 | 4 × (`u8` cmd_id, `u8` direct, `u8` flag, **big-endian** `u16` distance mm) — the only big-endian field in the protocol; active sensor = cmd_id 20, direct 65, flag 0xFF; negative reading → flag 0x0, distance 65534; trailing 21st byte never written |
+| 14 | sa_status | `0x000200094a2c6d55` | 2 | bit-packed: byte 0 static, up_hill, down_hill, on_slope, is_pick_up, slip, impact_x, impact_y; byte 1 impact_z, roll_over, hill_static |
+| 15 | pinboard | `0x00020009eebb9ffc` | 36 | 6 × (`u8` io0, `u8` io1, `u16` ad0, `u16` ad1) — adapter ports; ad words signed on one side, unsigned on the other |
+
+Three more uuids exist in both uuid tables — `gimbal_base` `0x00020009f5882874`,
+`stick` `0x0002000955e9a0fa`, `move_mode` `0x00020009784c7bfd` — but **no decoder and no
+publisher exists for any of them** on either side: the subscribe is accepted, nothing is
+ever pushed. Do not build against them.
+
+Legacy receive-only channels (on-device generation, no vbus subscribe needed — the robot
+pushes them): `03/c1` FC attitude/speed/position (subscribe was `03/14`: `u8 bag_id`,
+`u16 freq`, `u8 timestamp`, `u8 data_num`, `u32×N` fc-uuids — dead in the network
+generation), `04/05` gimbal position, `24/21` TOF,
+`3f/12` module status, `3f/29` attitude event, `3f/ac` mobile info, `3f/c2` UART status,
+`3f/d6` competition data, `3f/e4` sound recognition, `3f/f3` adapter IO event. Payloads
+not captured; the vbus subjects above are the supported path.
+
+---
+
+## 8. Media streams
+
+* **Video**: send `3f/d2` (`ctrl=2`, `state=1`, resolution) **first**, then connect TCP
+  to **40921**; the server arms exactly one accept per command, so connect after the
+  command and re-send the command after every disconnect. The destination is the source
+  address of the most recent datagram the server saw on the command socket — send the
+  command from the socket whose address should receive the stream. Stream content: raw
+  H.264 NAL stream, no container. INFERENCE on hardware, VERIFIED on sim.
+* **Audio**: same command with `ctrl=3`, port **40922**, 48 kHz mono s16. The sim never
+  opens it; hardware behaviour INFERENCE.
+* **Custom playback**: FTP (21) upload to `/python/sdk_audio_N.wav`, then `3f/b3` with
+  `sound_id = 0xE0 + n`.
+* `ctrl=1` (camera-SDK mode) is sent by the reference client before video; one server
+  ignores it entirely.
+
+---
+
+## 9. Response and error conventions
+
+* Every response payload starts with `u8 retcode`, `0` = ok. Exceptions found: one
+  version getter doubles the retcode slot, one sensor read is one byte short (known
+  server bug) — parse per opcode, defensively, never by a shared "response header".
+* Action commands (`3f/25`, `b0`, `b2`, `b3`, `b5`, `b7`) add `u8 accept`:
+  **0 = will run, non-zero = something went wrong**. "refused" and "already finished"
+  collapse to the same byte on every movement opcode; tell success from failure via the
+  progress push's `action_state`.
+* An ACK is not proof of actuation: a server ACKs hardware it was not built with.
+  Confirm via telemetry.
+* No wire-level watchdog: velocity commands have no timeout on the robot. A safe driver
+  re-sends the velocity frame at ~10 Hz and finishes with an explicit zero.
+
+---
+
+## 10. Porting checklist
+
+1. Implement the frame codec (§2) + CRC tables; self-test against the live pair:
+   `550d0433c9090100403f4750ef` / `550f04a209c90100c03f470011cc95`, and against
+   [`../tools/duml_crc_tables.py`](../tools/duml_crc_tables.py).
+2. Implement addressing (§3): client packid `0xc9`, target `0x09`.
+3. Implement the session machine (§5) with one socket, 1 Hz heartbeat, pinned push
+   endpoint.
+4. Implement actuation last: `3f/d1` first, then §6.7 — respect the wheel negation, the
+   deg/s yaw, and the affine speed caps.
+5. Implement telemetry (§6.8 + §7): one uuid per subscribe, unique `msg_id`, dispatch
+   pushes by `msg_id` only.
+6. Conformance-test against the sim before hardware: it validates every layout here
+   except crc16, SDK-mode gating, and audio. Then the cheapest hardware ladder is
+   `3f/47` (query) → `3f/33` LED (visible, harmless) → `3f/21` drive.
+7. Cross-check your encoders against [`../tools/rm_move.py`](../tools/rm_move.py)
+   (`--dry-run frames` prints every frame in these tables) and
+   [`../tools/check_rm_payloads.py`](../tools/check_rm_payloads.py) (45 byte-exact
+   checks against DJI's own packers/unpackers).
+
+## 11. What is verified vs assumed
+
+See [`13_wire_driver_guide.md`](13_wire_driver_guide.md) §12 for the full claim-by-claim
+table. Summary: frame codec, all §6/§7 payload layouts, the uuid table, and the affine
+speed encodings are **VERIFIED** by dual-implementation cross-check or live capture.
+The network handshake *ordering*, port 20212's identity, TCP transport, hardware
+SDK-mode gating, crc16 enforcement, and hardware stream/telemetry behaviour are
+**INFERENCE or GUESS** — promote them with the §10 step-6 ladder on a real unit.

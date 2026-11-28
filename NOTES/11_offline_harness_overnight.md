@@ -25,7 +25,11 @@ Fixes that unblocked it:
   `.bss`, restores before each call. Throughput ~21 encryptions/s locally.
 
 Entry points: thunk `0x5e44` → `WAES_encrypt_real` at `0x41d4`; white-box table
-vaddr `0xb008` (file `0xa008`). Call as `e.base + 0x5e44`, table `e.base + 0xb008`.
+vaddr `0xb00a` (file `0xa00a`) — the thunk recomputes `r2` itself
+(`ldr r2,[pc,#4]` literal `0x51be` + `add r2,pc` ⇒ `0xb00a`), so the harness
+`--table` argument is ignored when calling the thunk; it only matters for a
+direct `0x41d4` call. Call as `e.base + 0x5e44`. (Earlier revision of this
+note said `0xb008` — wrong; `02`/`10` had it right.)
 
 ## 2. Static finding: every S1 crypto path is encryption-only
 

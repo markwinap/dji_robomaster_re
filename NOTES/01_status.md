@@ -3,6 +3,13 @@
 Snapshot date: 2026-11-23. Target: DJI RoboMaster S1 (S/N `202517BN0V0DCE00A19X`),
 firmware `00.06.0521`, connected over USB ADB as root.
 
+> **Status update (later sessions):** the §4/§5 crypto items below are superseded.
+> `waes_emu.py` now runs (Route A executed and falsified), the module body key is
+> proven not S1-recoverable, and the `dji_verify -H` idea in §1 is moot for module
+> firmware — `dji_verify` never sees `.pro.fw.sig` files. Current state:
+> [`10_waes_whitebox.md`](10_waes_whitebox.md) and
+> [`11_offline_harness_overnight.md`](11_offline_harness_overnight.md) §6–§10.
+
 ---
 
 ## 1. Environment / access — VERIFIED, working

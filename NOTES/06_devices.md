@@ -208,10 +208,12 @@ We pulled the whole directory (`tar` over the dropbear pipe) into
 * Only 0306, 0805, 0902, 2300, 2401-2406 actually changed between the two
   packages, and their inner-header magic (`0x48395009` at `+0x00`) is the same.
 * Comparing the two 0400 gimbal images (`v00.01.12.69` vs `v00.02.20.65`) gives
-  an LCP of only 9 bytes and 54 aligned identical 16-byte blocks out of 23 826 -
-  consistent with the earlier conclusion that the keystream is per-image, not
-  per-family-position.  Same for the 0902 / 2300 / 240x pairs (7 blocks each,
-  i.e. noise).
+  an LCP of only 9 bytes and 54 aligned (same-offset) identical 16-byte blocks
+  out of 23 826 — i.e. essentially no *position-correlated* structure. That is
+  consistent with the current model: one per-module-ID codebook, position
+  independent — the two images do share 36 ciphertext block *values*, but at
+  different offsets (`05_dead_ends.md` §8, `07_cipher_mode.md`). Same for the
+  0902 / 2300 / 240x pairs (7 blocks each, i.e. noise).
 
 So the backup directory does **not** give us a known-plaintext pair.  It does
 give us the exact containers for the running firmware, which is what §3 needed,

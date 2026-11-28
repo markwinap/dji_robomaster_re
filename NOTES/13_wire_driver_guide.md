@@ -3,7 +3,9 @@
 Operational companion to [`12_sdk_api_map.md`](12_sdk_api_map.md). That note is the
 **reference** (API → opcode → sim support); this one is the **how-to**: which socket to
 open, which frames to send, in what order, with the exact bytes for each step, and what
-goes wrong.
+goes wrong. [`14_raw_protocol_spec.md`](14_raw_protocol_spec.md) distils both into a
+**language-neutral contract** — raw ports, per-opcode payload structs and data contracts
+with no SDK class names — which is the file to implement against on a new platform.
 
 Legend is the repo-wide one:
 
@@ -75,7 +77,7 @@ s.sendto(frame, ('192.168.2.1', 20020))
 | 40927 | robot SN broadcast (STA discovery) | gen-B `config.py:152`, `conn.py:84`; sim `src/discovery.cpp:25` |
 | 45678 | encrypted `STAConnInfo` broadcast | sim `src/discovery.cpp:26`; gen-B `conn.py:98`/`:448` re-bind `ROBOT_BROADCAST_PORT` to it, `wait_for_connection` at `conn.py:446` |
 | 40921 / 40922 | H.264 video / audio | gen-B `config.py:142-146` (`ep_conf`, both `tcp`); sim `src/streamer.cpp` |
-| 20212 | seen listening on the real robot, **not** the SDK port — unresolved | `README.md:217`, `12_sdk_api_map.md` §8 item 8 |
+| 20212 | `README.md` records it as "RoboMaster SDK TCP (**not listening** — SDK mode off)" but with no provenance, and it is in no scan-verified listening row; neither gen-B nor the sim uses it — **unresolved**, re-derive from the device before trusting it | `README.md:217`, `12_sdk_api_map.md` §8 item 8 |
 
 Robot addresses: **AP mode** `192.168.2.1` (`config.py:157` `ROBOT_DEFAULT_WIFI_ADDR`),
 **RNDIS/USB** `192.168.42.2` (`config.py:156` `ROBOT_DEFAULT_RNDIS_ADDR`), **STA** —
