@@ -69,7 +69,7 @@ decimal fields read as hex digits: host 906 → `@/duss/mb/0x906`, host 900 →
 | **40922** | TCP | audio stream (48 kHz mono s16), R→C | INFERENCE; sim never opens it |
 | 21 | TCP | FTP — upload custom audio before `3f/b3` playback | VERIFIED (robot runs busybox `ftpd -w /ftp`) |
 | 20212 | TCP | **Closed — never a robot port.** `connect()` sweep shows it closed, no `dji.json` route item mentions it, no binary contains the literal; the earlier `README.md` row was unfounded and has been removed | `16_route_table.md` §16.2, §16.4 |
-| **10607** | UDP | the **RoboMaster app's own** DUML door: `vtair_service.mb_route_table.vt_sdr_mdl.31/32`, `iwlan0`, `server: true`, `protocol: sw_v2_proto`, `priority: HIGHEST`, `status: 1`. Owned by `dji_sw_uav` and guarded by the SAAK-rooted session key ladder (`11` §7.1) — four plain `enc=0` frames get no reply | VERIFIED listening; not usable as a plaintext door |
+| **10607** | UDP | the **RoboMaster app's own** DUML door: `vtair_service.mb_route_table.vt_sdr_mdl.31/32`, `iwlan0`, `server: true`, `protocol: sw_v2_proto`, `priority: HIGHEST`, `status: 1`. Owned by `dji_sw_uav`. **Not** crypto-gated — the app's own traffic here is *plaintext* DUML v2 inside the `sw_v2_proto` wrapper (§1.3), CRC-verified on 1817/1817 live frames. Well-formed frames from a third-party client are received but never answered, so the gate is **session/channel registration**, not the SAAK ladder | VERIFIED listening + codec; registration step still missing |
 | **22350** | TCP | `system_service.mb_route_table.system.31` — `target: pc`, `protocol: tcp`, `server: true`, **`status: 0`**: the only network-facing plain-`v1` route, shipped **disabled** | VERIFIED declared + closed |
 | `/dev/ttyGS0` | USB CDC | `system_service.mb_route_table.system.28/29` — `target: pc`, `protocol: v1`, `@8000000`, **`status: 1`**: a plain-DUML pipe to the bus, needing only a USB host. The bridge-free path | **VERIFIED on the wire** — commands actuate, telemetry streams, host slot is `1000`/`0x0a`, no auth. See [`13_wire_driver_guide.md`](13_wire_driver_guide.md) §2.3 |
 
@@ -77,6 +77,76 @@ Robot addresses: **AP mode** `192.168.2.1` (robot is the AP), **RNDIS/USB**
 `192.168.42.2`, **STA** — discover via 40927/45678. A TCP variant of the command channel
 exists in one client implementation (`proto_type='tcp'`), but the sim cannot serve it and
 it has never been observed: **INFERENCE**. Plan for UDP.
+
+### 1.3 `sw_v2_proto` on UDP 10607 — the app's actual transport (VERIFIED on the wire)
+
+Captured live off `wlan0` while the official DJI RoboMaster app was connected (26 336
+packets), then decoded. Codec + validator: [`tools/sw_v2_client.py`](../tools/sw_v2_client.py)
+(`--selftest <pcap>` → 1817/1817 frames CRC-verified, 0 bad; 200/200 app frames
+re-encoded byte-for-byte).
+
+**Packet wrapper** (little-endian unless noted):
+
+```
+u16   total packet length | 0x8000        (0x8022 -> 34-byte keepalive)
+u16   magic 0x1d44                        ("D\x1d" on the wire)
+u32 BE packet counter, per direction
+N * { u16 seq, u16 ack, u32 zero }        per-channel state; N = 3 observed
+u16   DUML byte length (0 == keepalive, no frames follow)
+...   DUML v2 frames
+```
+
+The first channel entry is a live seq/ack pair — a robot→phone packet carries
+`seq=0xe3c8, ack=0xe430` and the phone's next packet answers with `seq=0xe430,
+ack=0xe430` in the same slot. Entries 2–3 carry per-stream state and move independently.
+
+**DUML v2 frame** — note this is *not* the §2 v1 codec; the header is 10 bytes, not 11:
+
+```
+u8   0x55            sync
+u8   len             whole frame, sync + length byte + CRC included
+u8   0x04            protocol version
+u8   flags           0x20 phone->robot, 0x89 robot->phone (observed)
+u8   from            sender host id  (0x02 = mobile, 0x01 = air/robot, 0x09 = dji_hdvt_uav)
+u8   to              destination host id
+u16  seq             per-direction counter
+u8   cmd_set
+u8   cmd_id
+...  payload (len - 10)
+u16  crc             little-endian
+```
+
+`crc` = reflected CRC-16/CCITT (poly `0x1021`, reflected `0x8408`), **init `0x3692`**,
+xorout `0x0000`, over `frame[0 : len-2]`. The seed is not a guess: `dji_hdvt_uav` calls
+`duss_util_crc16_append(buf, len, 0x3692)`.
+
+**What the app actually sends here** — plaintext, readable, no session key anywhere:
+
+| from → to | cmd_set/cmd_id | count | note |
+|---|---|---|---|
+| `0x02` → `0x09` | `00/01` | 807 | device version request |
+| `0x09` → `0x02` | `00/02` | 209 | device version response |
+| `0x09` → `0x02` | `40/48` | 447 | |
+| `0x09`/`0xa9`/`0x28` → `0x02` | `00/3f` | 315 | buffer name — body carries ASCII `"0000000000000000000000000000"` and `"ABCDEFGHIJ0123456789"` |
+| `0x07` → `0x02` | `00/07` | 39 | |
+
+Two conclusions that overturn the §1.2 row above:
+
+1. **The session-key ladder does not protect this channel.** No `0x3f` cmdset appears on
+   10607 at all, no `0x99`/`0x9a` create/decrypt handshake is ever issued by the app, and
+   `/data/sdr_sec_record` never existed on this unit (we provisioned it ourselves — `11`
+   §7.2). The payloads decode as ASCII straight off the wire.
+2. **The blocker is registration, not crypto.** A client packet with a byte-exact wrapper
+   and a correct CRC (`55 18 04 20 02 09 <seq> 00 01 …`, CRC `a09b`) reaches the robot —
+   on-device `tcpdump` shows it arrive — and `dji_sw_uav` answers nothing, in AP mode or
+   in STA mode (`192.168.1.172`), from an ephemeral source port or from `10608`. The
+   wrapper's per-channel state is the prime suspect: a real session's counters are already
+   non-zero and mirrored, so `sw_uav` almost certainly drops packets whose channel state
+   does not match a registered client.
+
+Missing piece, stated plainly: **the `sw_v2_proto` client-registration exchange** — the
+first packets a client sends before its DUML is routed. Capture it by arming `tcpdump` on
+`wlan0` *before* the app connects (both captures so far started mid-session).
 
 ---
 
@@ -628,4 +698,7 @@ ladder on a real unit. What has since been **settled on hardware**: the network 
 20020/30030/20212 are **not served at all** on 00.06.0521 (no route item exists — §1.2,
 `16_route_table.md` §16.4), so on current firmware the only command transports are the
 on-device bus and the enabled USB-CDC channel; SDK/work mode **is** a prerequisite and the
-receiver byte is the FC dispatcher (`13` §2.1).
+receiver byte is the FC dispatcher (`13` §2.1). Also settled: the app's UDP 10607 transport
+is `sw_v2_proto` + **DUML v2** with a known CRC-16 and **no session-key encryption** — the
+codec is VERIFIED on 1817 live frames (§1.3), and the reason our own frames go unanswered is
+client registration, not the SAAK ladder.
