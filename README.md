@@ -212,7 +212,7 @@ credentials in `/data/misc/wifi/wpa_supplicant.conf`.
 | 8913 | TCP | dji_sw_uav | blackbox log stream |
 | 8916 | TCP | dji_blackbox | blackbox aggregator — **streams obfuscated log records immediately on connect** (first bytes are not `0x55` DUML SOF; payload contains shifted/obfuscated ASCII) |
 | 8911, 8914, 8915, 8919, 8925 | TCP | `dji_mb_ctrl`, `sdrs`, `sdrs_log`, global misc, `dji_perception` | declared in `dji.json` (`process.*.blackbox.output_port`) — not seen listening in the earlier scan (those processes had no log sink active at the time) |
-| 10607 | UDP | dji_sw_uav | **the RoboMaster app's own DUML door** — `vtair_service.mb_route_table.vt_sdr_mdl.31/32`: `iwlan0`, `server: true`, `protocol: sw_v2_proto`, `priority: HIGHEST`, `flags: 1`, `status: 1`. Session-authenticated (SAAK key ladder), so it is not usable as a plaintext door |
+| 10607 | UDP | dji_sw_uav | **the RoboMaster app's own door** — `vtair_service.mb_route_table.vt_sdr_mdl.31/32`: `iwlan0`, `server: true`, `protocol: sw_v2_proto`, `priority: HIGHEST`, `flags: 1`, `status: 1`. Carries DUML v2 **plus plaintext 1280×720 H.264**; the SAAK key ladder guards the air link, **not** this channel — see the correction below |
 | 44514, 53268, 53331, 53986 | UDP | dji_camera | camera service sockets |
 | 53053, 36963, 47812, 48525 | UDP | (wpa/hostapd/sdrs) | wireless-link related |
 
@@ -250,6 +250,18 @@ over the cable the robot speaks the same DUML the bridge was written to reach.  
 **not** on that channel (the camera stream is not DUML), so the cable covers control and
 telemetry only.  Details in
 [`NOTES/13_wire_driver_guide.md`](NOTES/13_wire_driver_guide.md) §2.3.
+
+**Correction (verified, and it changes the picture):** UDP 10607 is **not** key-gated and
+**does** carry video. The SAAK-rooted session-key ladder in `libdji_sdr_sec.so` guards the
+SDR/air-link and module path; the app never runs that handshake over WiFi, and a third-party
+client that completes the plain `sw_v2_proto` manage request gets telemetry **and** the
+camera with no key. On that transport the robot sends two independent links (`0x1d44`,
+`0x71ec`), each carrying **plaintext Annex-B H.264 at 1280×720** (~1.3 Mbit/s) alongside the
+DUML frames. So the camera needs neither TCP 40921 (closed on current firmware) nor a
+robot-side bridge. Protocol, evidence and the reassembler:
+[`NOTES/14_raw_protocol_spec.md`](NOTES/14_raw_protocol_spec.md) §1.3–§1.4,
+`tools/sw_v2_client.py --video` / `--record-video`. Capture with `tcpdump -s 0`: a short
+snaplen is what made this payload look encrypted in an earlier pass.
 
 ## DJI software stack
 
@@ -484,6 +496,8 @@ telemetry data contracts and a porting checklist, with no Python class names.
 | `tools/duml_sdk_test.py` | imports the real SDK `event_client` and proves byte-identical packing + `send_sync` results |
 | `tools/rm_move.py` | **raw-socket driver for both transports**: `--robot IP` (UDP 30030 handshake → 20020 commands) or `--unix` (on-device mb); subcommands `handshake`/`frames`/`enable`/`disable`/`info`/`move`/`wheels`/`pos`/`gimbal`/`recenter`/`led`/`fire`/`subscribe`/`watch`/`drive`/`stop` (`subscribe` sends one `0x48/0x03` per subject with its own `msg_id`; `watch` decodes `0x48/0x08` pushes by `msg_id` with all 15 subject decoders, and the plain `0x3f/0x2a`/`0x3f/0xb1` action pushes), plus `--dry-run` that prints frames without sending |
 | `tools/probe_robot_surface.py` | **read-only network-surface probe** (host side, py3): `tcp` connect sweep, `udp` probe that sends **real DUML frames** (`00/4f`, `00/01`, `3f/47`, `3f/d4`) at a port and decodes any reply, `bcast` listener on 40927/45678. `./probe_robot_surface.py 192.168.1.172 udp --port 10607 --cmd 00/4f` re-tests the app's door; frame builders byte-checked against the live `3f/47` reference (`NOTES/16_route_table.md` §16.8) |
+| `tools/sw_v2_client.py` | **`sw_v2_proto` codec + live client for UDP 10607** (host side): the 8-byte slide-window header, the manage request that opens a peer session, the type-4/type-5 DUML bodies, the type-2 stream framing, and the DUML v2 CRC (reflected CRC-16/CCITT, init `0x3692`). `--selftest PCAP` validates it offline (26 336/26 336 packets, 1898/1898 CRCs, 62/62 and 2032/2032 byte-exact re-encodes); `--video PCAP --video-out out` reassembles the **plaintext 1280×720 H.264** into one Annex-B file per link; `--record-video` does the same live. Verified against the robot with no app connected and no key: manage → accept, then `00/01`, `40/48`, `00/02` and the H.264 stream |
+| `tools/sdr_sec_ladder.py` | the SAAK-rooted DUML session-key ladder from `libdji_sdr_sec.so`, reimplemented: `--selftest` against the on-device KDF oracle, `--saak`, `--otp`, `--session`, `--record`, `--build`, `--secret-pt`. Note this ladder guards the **air-link/module** path, not the app's WiFi channel |
 | `tools/probe_usb_cdc.py` | **bridge-free driver over USB CDC** (host side, py3 stdlib only): opens the robot's CDC-ACM gadget as raw 8N1 `termios`, resyncs the DUML stream on SOF, and runs `scan`/`watch`/`info`/`handshake`/`sweep`/`talkers`/`probe`/`telem`/`move`/`cmd`/`raw` against it. `move` is a closed loop — it subscribes `gimbal_pos`, commands `3f/b0` yaw +20° with a fresh `action_id`, and reads the angle back from telemetry (measured 26.0° of a commanded 26.3°, then 0.0° after `3f/b2`). Host slot is fixed at `1000`/`0x0a`; `--dry-run` prints frames without sending; selfcheck asserts 3 byte-exact reference frames |
 | `tools/check_note_frames.py` | frame-citation check for `NOTES/13`: every hex frame quoted there must come from `rm_move.py frames` or the two live captures in this file — 15 quoted, 0 problems |
 | `tools/check_rm_payloads.py` | conformance test: compares every `rm_move.py` payload builder against the DJI SDK's own `pack_req()`, and every receive-only path — the two action pushes and all 15 vbus subject payloads — against its `unpack_resp()` and `decode()` — 45 checks, 0 failures against `dji-sdk/RoboMaster-SDK` master (`--sdk <path>/src`) |

@@ -224,6 +224,12 @@ credits with the 10607 socket, is what actually runs the SAAK-rooted session lad
 (`dji_sw_uav` imports no `dji_sdr_*` symbol and only links the duml libs; it is an
 OSD/stream helper.)
 
+**This ladder is not on the WiFi path.** Both captures show zero `0x3f/0x99` → `0x22`
+frames on UDP 10607, and the robot's `/data/sdr_sec_record` was byte-identical before and
+after our live WiFi sessions. The handshake runs on the hdvt duss channel for the SDR
+air link / module path. A third party on UDP 10607 needs none of it — see
+[`14_raw_protocol_spec.md`](14_raw_protocol_spec.md) §1.3–§1.4.
+
 The four handshake handlers (all on the hdvt duss channel `0x56`, dispatched by msg
 id inside `FUN_000503e0`):
 

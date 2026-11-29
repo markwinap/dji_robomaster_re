@@ -23,7 +23,10 @@ Wire format (all derived from the live capture and cross-checked against
     4  P->R control/ack : same shape, duml_len usually 0 (keepalive)
     3  R->P reliable    : 1 x {u16 prev_seq, u16 cur_seq, u32 0} + u16 ctr + u16 0 + frames
     5  P->R reliable    : same shape as 3 -- this is where the app's DUML goes
-    2  R->P stream      : video/OSD, opaque here (and IP-fragmented, 470 B on the wire)
+    2  R->P stream      : u16 prev | u16 cur | u32 0 | u16 ctr | u16 x | H.264 bytes.
+                          The H.264 is **plaintext Annex-B at 1280x720** and a slice
+                          NAL runs straight across packet boundaries, so concatenate
+                          body[12:] per link in capture order -- see --video.
 
   DUML v2 frame, 10-byte header (NOT the 11-byte v1 header of NOTES/14 §2)
     u8 0x55 | u8 len | u8 0x04 | u8 flags | u8 from | u8 to
@@ -34,13 +37,23 @@ Wire format (all derived from the live capture and cross-checked against
 
 Validated against a 26 336-packet live capture:
   * XOR header checksum: 26336 / 26336 packets, 0 mismatch
-  * DUML frame CRC:      1817 / 1817 frames, 0 bad
+  * DUML frame CRC:      1898 / 1898 frames, 0 bad
   * P->R type-5 packets re-encoded byte-for-byte from parsed fields: 62 / 62
+  * type-2 payload: 20108 / 20108 bodies parsed, and the concatenation decodes as
+    1280x720 H.264 in FFmpeg's decoder
+
+Captures on this transport MUST use `tcpdump -s 0`.  With the default snaplen the
+bulk 1472-byte type-2 packets are cut to 470 bytes, and a parser that insists the
+declared length match the bytes on disk throws away the whole video stream.  That
+is exactly how an earlier revision of this tool concluded the media was encrypted.
 
 -----
   tools/sw_v2_client.py --selftest CAPTURE.pcap      validate the codec offline
+  tools/sw_v2_client.py --video CAPTURE.pcap --video-out out   write out_link####.h264
   tools/sw_v2_client.py --host 192.168.1.172 --decode   listen + decode robot traffic
   tools/sw_v2_client.py --host 192.168.1.172 --send 00.01   send a DUML request
+  tools/sw_v2_client.py --host 192.168.1.172 --manage --record-video live --seconds 20
+                                               live-capture the H.264 to live_link####.h264
 """
 
 from __future__ import annotations
@@ -56,7 +69,7 @@ import time
 
 # u16 at header offset 2 is a per-link id handed to the header builder as
 # param_5 (FUN_0005413c).  The app runs two slide-window sessions on the same
-# UDP pair: 0x441d carries the DUML control traffic, 0x71ec the media/stream one.
+# UDP pair: 0x1d44 carries the DUML control traffic, 0x71ec the media/stream one.
 LINK_ID = 0x441D
 LINK_ID_MEDIA = 0x71EC
 MAGIC = b"\x44\x1d"
@@ -87,6 +100,12 @@ HOST_IDS = {
     0x03: "dji_mw_uav",
     0x04: "dji_came_uav",
 }
+
+# H.264 nal_unit_type values seen on the wire.
+NAL_TYPES = {1: "non-IDR", 5: "IDR", 6: "SEI", 7: "SPS", 8: "PPS", 9: "AUD",
+             10: "EOS", 11: "FILL", 12: "SPSEXT", 13: "SPEXT", 14: "PREFIX",
+             15: "SUBSPS", 20: "TCO", 21: "UNV21", 22: "UNV22", 23: "UNV23",
+             24: "STAP-A", 25: "STAP-B", 26: "FU-A", 27: "FU-B"}
 
 
 # ----------------------------------------------------------------------------- CRC
@@ -196,24 +215,51 @@ T_MANAGE_ALT = 0x80
 # control one apart from link_id and the random seq_field — same QoS tail.  Verified
 # by --selftest against the capture.
 
-# Type-2 stream bodies end with a plaintext NAL delimiter, not video data:
-# mb_parse_message_nal @ 0x2dd14 matches 00 00 00 01 + NAL 0x09 and reports it as
-# 6 bytes long.  The payload before it is encrypted (NOTES/14 1.4).
+# Type-2 stream bodies start with the same 12-byte reliable-style prefix as a
+# type-5 body: {u16 prev_seq_field, u16 cur_seq_field, u32 0, u16 ctr, u16 x}.
+# What follows is **plain Annex-B H.264** -- see NOTES/14 1.4.  The
+# 00 00 00 01 09 10 sequence that often ends a body is not a framing delimiter,
+# it is an AUD NAL (nal_unit_type 9) that happens to sit at the end.
 AUD_DELIM = bytes.fromhex("000000010910")
 STREAM_HDR_LEN = 12
 
 
 def parse_stream_body(body: bytes):
-    """Split a type-2 stream body into sub-header, payload and trailing delimiter.
+    """Split a type-2 stream body into its 12-byte prefix and its H.264 payload.
 
-    Layout: u16 prev | u16 cur | u32 0 | u16 ctr | u16 flag | payload | AUD_DELIM.
-    Returns None when the body does not carry the delimiter.
+    Returns None when the body is too short to hold the prefix.
     """
-    if len(body) < STREAM_HDR_LEN + len(AUD_DELIM) or not body.endswith(AUD_DELIM):
+    if len(body) < STREAM_HDR_LEN:
         return None
-    prev, cur, zero, ctr, flag = struct.unpack_from("<HHIHH", body, 0)
-    return {"prev": prev, "cur": cur, "zero": zero, "ctr": ctr, "flag": flag,
-            "payload": body[STREAM_HDR_LEN:len(body) - len(AUD_DELIM)]}
+    prev, cur, zero, ctr, x = struct.unpack_from("<HHIHH", body, 0)
+    payload = body[STREAM_HDR_LEN:]
+    return {"prev": prev, "cur": cur, "zero": zero, "ctr": ctr, "x": x,
+            "payload": payload, "aud_tail": payload.endswith(AUD_DELIM)}
+
+
+def h264_signature(payload: bytes):
+    """Evidence that `payload` is Annex-B H.264 rather than random data.
+
+    A NAL header byte has forbidden_zero_bit as its top bit, which the standard
+    requires to be 0.  Random bytes set it about half the time, so a long run of
+    start codes whose following byte has the bit clear is a decisive test.
+    """
+    out = {"start_codes": 0, "forbidden_bit_set": 0, "types": {},
+           "emulation_bytes": 0}
+    i = 0
+    while True:
+        j = payload.find(b"\x00\x00\x00\x01", i)
+        if j < 0 or j + 4 >= len(payload):
+            break
+        b = payload[j + 4]
+        out["start_codes"] += 1
+        if b & 0x80:
+            out["forbidden_bit_set"] += 1
+        else:
+            out["types"][b & 0x1F] = out["types"].get(b & 0x1F, 0) + 1
+        i = j + 4
+    out["emulation_bytes"] = payload.count(b"\x00\x00\x03")
+    return out
 
 
 def build_manage(link_id: int, seqf: int, tail: bytes = MANAGE_TAIL,
@@ -259,12 +305,21 @@ def build_reliable(seqf: int, prev_seqf: int, ctr: int, frames: bytes,
 
 
 def parse_packet(raw: bytes):
-    """Decode one sw_v2 packet, or None if it is not one."""
+    """Decode one sw_v2 packet, or None if it is not one.
+
+    A capture whose snaplen is below the wire size yields packets whose declared
+    length exceeds the bytes on disk.  Those are still sw_v2 packets: the header
+    checksum covers only the 8-byte header, so it still validates.  They come
+    back with `truncated` set and no `frames`, because the body is cut.
+
+    Rejecting them instead is a real trap -- in hs.pcap 16613 of 20779
+    robot->client packets are truncated 1472-byte type-2 packets, and they are
+    the entire video stream.  Discarding them makes the transport look like a
+    trickle of control traffic and hides 7.5 MB of H.264.
+    """
     if len(raw) < HDR_LEN or (raw[1] & 0xC0) != 0x80:
         return None
     total = (raw[0] & 0xFF) | ((raw[1] & 0x3F) << 8)
-    if total != len(raw):
-        return None  # truncated capture, or not sw_v2
     if xor8(raw[:7]) != raw[7]:
         return None
     seqf = struct.unpack_from("<H", raw, 4)[0]
@@ -272,7 +327,11 @@ def parse_packet(raw: bytes):
     body = raw[HDR_LEN:]
     out = {"total": total, "link_id": struct.unpack_from("<H", raw, 2)[0],
            "seq_field": seqf, "seq": seq_of(seqf),
-           "seq_flags": seqf & 7, "type": ptype, "body": body}
+           "seq_flags": seqf & 7, "type": ptype, "body": body,
+           "truncated": total != len(raw)}
+    if out["truncated"]:
+        out["frames"] = b""
+        return out
     if ptype in (T_R2P_CONTROL, T_P2R_CONTROL):
         if len(body) < 10:
             return None
@@ -307,11 +366,12 @@ def selftest(pcap: str) -> int:
         return 2
 
     pkts = rdpcap(pcap)
-    st = {"udp": 0, "sw": 0, "frag": 0, "bad_xor": 0, "bad_len": 0,
+    st = {"udp": 0, "sw": 0, "trunc": 0, "bad_xor": 0,
           "frames": 0, "crc_ok": 0, "crc_bad": 0,
           "stream_ok": 0, "stream_bad": 0, "media_manage": 0}
     types = {}
     shapes = {}
+    video = {}          # link_id -> [payload bytes], capture order
     rt_ok = rt_bad = ct_ok = ct_bad = 0
     for p in pkts:
         if UDP not in p:
@@ -324,7 +384,7 @@ def selftest(pcap: str) -> int:
         if len(raw) >= HDR_LEN and (raw[1] & 0xC0) == 0x80:
             total = (raw[0] & 0xFF) | ((raw[1] & 0x3F) << 8)
             if total != len(raw):
-                st["frag"] += 1
+                st["trunc"] += 1
             elif xor8(raw[:7]) != raw[7]:
                 st["bad_xor"] += 1
         w = parse_packet(raw)
@@ -333,10 +393,12 @@ def selftest(pcap: str) -> int:
         st["sw"] += 1
         types[w["type"]] = types.get(w["type"], 0) + 1
 
-        # media-link framing (NOTES/14 1.4)
+        # stream framing + the H.264 signature (NOTES/14 1.4)
         if w["type"] == T_R2P_STREAM:
-            if parse_stream_body(w["body"]):
+            s = parse_stream_body(w["body"])
+            if s:
                 st["stream_ok"] += 1
+                video.setdefault(w["link_id"], []).append(s["payload"])
             else:
                 st["stream_bad"] += 1
         if not (w["type"] & 0x7f) and w["link_id"] == LINK_ID_MEDIA \
@@ -344,7 +406,7 @@ def selftest(pcap: str) -> int:
             st["media_manage"] += 1
 
         # byte-for-byte re-encode check, P->R only (we control that direction)
-        if u.dport == 10607 and w["type"] == T_P2R_RELIABLE:
+        if u.dport == 10607 and not w["truncated"] and w["type"] == T_P2R_RELIABLE:
             rebuilt = build_reliable(w["seq_field"], w["prev_seq_field"], w["ctr"],
                                      w["frames"], link_id=w["link_id"],
                                      rel_x=w["rel_x"])
@@ -352,7 +414,7 @@ def selftest(pcap: str) -> int:
                 rt_ok += 1
             else:
                 rt_bad += 1
-        if u.dport == 10607 and w["type"] == T_P2R_CONTROL:
+        if u.dport == 10607 and not w["truncated"] and w["type"] == T_P2R_CONTROL:
             ch = w["channels"]
             n = w["n_channels"]
             rebuilt = build_control(w["seq_field"],
@@ -377,16 +439,33 @@ def selftest(pcap: str) -> int:
 
     print(f"UDP packets on 10607   : {st['udp']}")
     print(f"sw_v2 packets decoded  : {st['sw']}")
-    print(f"IP fragments (skipped) : {st['frag']}")
-    print(f"header XOR failures    : {st['bad_xor']}   length failures: {st['bad_len']}")
+    print(f"truncated by snaplen   : {st['trunc']}   (declared length > bytes on disk)")
+    print(f"header XOR failures    : {st['bad_xor']}")
     print(f"DUML frames            : {st['frames']}   CRC ok: {st['crc_ok']}"
           f"   bad: {st['crc_bad']}")
     print(f"P->R type-5 byte-exact re-encode: {rt_ok} ok, {rt_bad} bad")
     print(f"P->R type-4 byte-exact re-encode: {ct_ok} ok, {ct_bad} bad")
-    print(f"type-2 stream bodies with the AUD delimiter: {st['stream_ok']} ok, "
-          f"{st['stream_bad']} without")
+    print(f"type-2 stream bodies: {st['stream_ok']} parsed, {st['stream_bad']} too short")
     print(f"media-link manage requests (link 0x71ec, same QoS tail): "
           f"{st['media_manage']}")
+    print("\ntype-2 payload, per link, concatenated in capture order:")
+    h264_ok = True
+    for lid in sorted(video):
+        blob = b"".join(video[lid])
+        sig = h264_signature(blob)
+        types_ = " ".join(f"{NAL_TYPES.get(t, hex(t))}x{n}"
+                          for t, n in sorted(sig["types"].items()))
+        print(f"  link 0x{lid:04x}: {len(video[lid]):6d} bodies, {len(blob):9d} B")
+        print(f"    start codes {sig['start_codes']}, forbidden_zero_bit set "
+              f"{sig['forbidden_bit_set']}, emulation-prevention bytes "
+              f"{sig['emulation_bytes']}")
+        print(f"    NAL types: {types_}")
+        # Random data sets forbidden_zero_bit on ~half of its start codes.  A
+        # handful can still appear in a genuine stream when a truncation gap
+        # manufactures a false start code, so assert on the ratio, not the count.
+        if sig["start_codes"] < 10 or sig["forbidden_bit_set"] * 20 > sig["start_codes"]:
+            h264_ok = False
+            print("    !! not Annex-B H.264")
     print("\npacket types:")
     for t, n in sorted(types.items()):
         print(f"  type {t} {PKT_TYPES.get(t, '?'):<20s} x{n}")
@@ -395,8 +474,54 @@ def selftest(pcap: str) -> int:
         print(f"  {HOST_IDS.get(src, hex(src)):>14s} -> {HOST_IDS.get(dst, hex(dst)):<14s}"
               f"  set=0x{cs:02x} id=0x{cid:02x}  x{n}")
     good = (st["crc_ok"] and not st["crc_bad"] and not st["bad_xor"]
-            and not rt_bad and not ct_bad and st["stream_ok"])
+            and not rt_bad and not ct_bad and st["stream_ok"] and h264_ok)
     return 0 if good else 1
+
+
+# ------------------------------------------------------------------ video extraction
+def extract_video(pcap: str, out_prefix: str | None = None) -> dict:
+    """Reassemble the type-2 H.264 streams in a pcap, one stream per link id.
+
+    Packets are concatenated in capture order, which is the sender's order.  A
+    capture with a short snaplen holds only the head of each 1472-byte packet,
+    so the result is a valid Annex-B stream with holes: a decoder still finds
+    the parameter sets and decodes partial frames.  Capture with `tcpdump -s 0`
+    for a clean file.  Returns {link_id: (bytes, stats)}.
+    """
+    try:
+        from scapy.all import rdpcap, UDP
+    except ImportError:
+        print("scapy is required for --video (pip install scapy)", file=sys.stderr)
+        return {}
+    streams = {}
+    for p in rdpcap(pcap):
+        if UDP not in p:
+            continue
+        u = p[UDP]
+        if 10607 not in (u.sport, u.dport):
+            continue
+        w = parse_packet(bytes(u.payload))
+        if not w or w["type"] != T_R2P_STREAM:
+            continue
+        s = parse_stream_body(w["body"])
+        if s:
+            streams.setdefault(w["link_id"], []).append(s["payload"])
+    out = {}
+    for lid, parts in sorted(streams.items()):
+        blob = b"".join(parts)
+        sig = h264_signature(blob)
+        out[lid] = (blob, sig)
+        print(f"link 0x{lid:04x}: {len(parts)} type-2 bodies, {len(blob)} B, "
+              f"{sig['start_codes']} start codes "
+              f"({sig['forbidden_bit_set']} with forbidden_zero_bit set), "
+              f"SPS x{sig['types'].get(7, 0)} PPS x{sig['types'].get(8, 0)} "
+              f"IDR x{sig['types'].get(5, 0)} non-IDR x{sig['types'].get(1, 0)}")
+        if out_prefix:
+            path = f"{out_prefix}_link{lid:04x}.h264"
+            with open(path, "wb") as fh:
+                fh.write(blob)
+            print(f"  wrote {path}")
+    return out
 
 
 # ------------------------------------------------------------------ live client
@@ -426,6 +551,9 @@ class Client:
         self.media_ctr = (self.media_seq13 >> 3) & 0xFFFF
         # robot's per-channel {tx,rx} counters, echoed back in our acks
         self.robot_channels = [(0, 0, 0), (0, 0, 0), (0, 0, 0)]
+        # set by --record-video: link_id -> [H.264 payload], filled by _show
+        self.video_out = None
+        self.video = {}
 
     def manage(self, tail: bytes = MANAGE_TAIL, ptype: int = T_MANAGE) -> bytes:
         """Open the session: the robot allocates peer state only for this.
@@ -453,7 +581,7 @@ class Client:
         the three channel slots echoing the counters it last saw, then the frame.
         Type 5 is rarer (62 of 26 336 packets) and carries the buffer-name traffic.
         `link_id` overrides the session link — the app arms media on 0x71ec while
-        its control traffic stays on 0x441d, over one socket.
+        its control traffic stays on 0x1d44, over one socket.
         """
         lid = self.link_id if link_id is None else link_id
         frame = build_frame(cmd_set, cmd_id, payload, src=src, dst=dst,
@@ -523,16 +651,19 @@ class Client:
             n = w["n_channels"]
             self.robot_channels = [(ch[3 * i], ch[3 * i + 1], ch[3 * i + 2])
                                    for i in range(n)]
-        if w["type"] == T_R2P_STREAM and not show_all:
-            return  # the robot floods 1472 B media packets; skip by default
         if w["type"] == T_R2P_STREAM:
             s = parse_stream_body(w["body"])
             if s:
+                if self.video_out is not None:
+                    self.video.setdefault(w["link_id"], []).append(s["payload"])
+                if not show_all:
+                    return  # the robot floods 1472 B H.264 packets; skip by default
                 print(f"{addr[0]:<15s} len={w['total']:4d} type=2   stream"
                       f"{' (media)' if w['link_id'] == LINK_ID_MEDIA else '':14s}"
                       f" link=0x{w['link_id']:04x} prev={s['prev']:<6d} cur={s['cur']:<6d}"
-                      f" ctr={s['ctr']:<6d} flag={s['flag']:<5d}"
-                      f" payload={len(s['payload'])}B (encrypted)")
+                      f" ctr={s['ctr']:<6d} x={s['x']:<5d}"
+                      f" payload={len(s['payload'])}B h264"
+                      f"{' [truncated capture]' if w['truncated'] else ''}")
             return
         print(f"{addr[0]:<15s} len={w['total']:4d} type={w['type']:<3d} "
               f"{PKT_TYPES.get(w['type'], 'manage' if not (w['type'] & 0x7f) else '?'):<20s}"
@@ -570,11 +701,37 @@ class Client:
                 continue
             self._show(raw, addr, show_all)
 
+    def stop_recording(self):
+        """Write the recorded type-2 payloads, one Annex-B file per link."""
+        if self.video_out is None:
+            return
+        for lid, parts in sorted(self.video.items()):
+            blob = b"".join(parts)
+            sig = h264_signature(blob)
+            path = f"{self.video_out}_link{lid:04x}.h264"
+            with open(path, "wb") as fh:
+                fh.write(blob)
+            print(f"recorded link 0x{lid:04x}: {len(parts)} type-2 bodies, "
+                  f"{len(blob)} B, {sig['start_codes']} start codes "
+                  f"({sig['forbidden_bit_set']} with forbidden_zero_bit set), "
+                  f"SPS x{sig['types'].get(7, 0)} PPS x{sig['types'].get(8, 0)} "
+                  f"non-IDR x{sig['types'].get(1, 0)} -> {path}")
+        if not self.video:
+            print("recorded nothing: the robot sent no type-2 stream packets")
+
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--selftest", metavar="PCAP", help="validate the codec against a capture")
+    ap.add_argument("--video", metavar="PCAP",
+                    help="reassemble the type-2 H.264 streams in a capture; "
+                         "writes one .h264 per link with --video-out")
+    ap.add_argument("--video-out", metavar="PREFIX",
+                    help="output prefix for --video (default: no file written)")
+    ap.add_argument("--record-video", metavar="PREFIX",
+                    help="live: record the type-2 H.264 during the session, "
+                         "writing PREFIX_link####.h264 at the end")
     ap.add_argument("--host", help="robot IP (AP mode 192.168.2.1, STA mode: discover it)")
     ap.add_argument("--port", type=int, default=10607)
     ap.add_argument("--sport", type=int, default=0, help="bind local port (app uses 10608)")
@@ -585,7 +742,7 @@ def main() -> int:
     ap.add_argument("--seq13", type=int, default=None, help="initial 13-bit window counter")
     ap.add_argument("--ctr", type=int, default=None, help="initial reliable-message counter")
     ap.add_argument("--link-id", type=lambda x: int(x, 0), default=LINK_ID,
-                    help="u16 link id at header offset 2 (0x441d control, 0x71ec media)")
+                    help="u16 link id at header offset 2 (0x1d44 control, 0x71ec media)")
     ap.add_argument("--manage", action="store_true",
                     help="send the manage request first: this is what makes the robot "
                          "allocate session state for our ip:port")
@@ -605,6 +762,8 @@ def main() -> int:
 
     if a.selftest:
         return selftest(a.selftest)
+    if a.video:
+        return 0 if extract_video(a.video, a.video_out) else 1
     if not a.host:
         ap.error("--host is required for live modes")
 
@@ -633,7 +792,10 @@ def main() -> int:
         if a.poll:
             poll = (cs, cid, pay)
     interval = a.keepalive or (1.0 if poll else 0.0)
+    if a.record_video:
+        c.video_out = a.record_video
     c.listen(a.seconds, a.show_all, keepalive=interval, poll=poll)
+    c.stop_recording()
     return 0
 
 

@@ -158,14 +158,21 @@ the ECB finding; see [`05_dead_ends.md`](05_dead_ends.md) §1.
 
 ## 6. Loose ends / unverified oddities
 
-* **The media cipher on UDP 10607 is unbroken and is now the top open item for any
-  WiFi camera work.** The app's media link (`0x71ec`) and its bulk `00/3f` channel both
-  carry uniform-random payloads; FFmpeg parses 0 NAL units out of every candidate framing,
-  and 232 decryption attempts against every offline-derivable key fail. None of
-  `dji_hdvt_uav`, `libduml_frwk.so` or `dji_sw_uav` imports AES, so the cipher lives in a
-  module we have not decompiled. Full evidence and the reproducible arm sequence:
-  [`14_raw_protocol_spec.md`](14_raw_protocol_spec.md) §1.4, `tools/sw_v2_client.py
-  --media`. Key-free media still comes from the duss bus and the USB CDC gadget.
+* **Corrected, was: "the media cipher on UDP 10607 is unbroken".** There is no media
+  cipher. The bulk type-2 payload on UDP 10607 is **plaintext Annex-B H.264 at 1280×720**,
+  on two independent links, no key required. The earlier negative result was an artifact of
+  the captures' `snaplen 512`: a parser that rejects a packet whose declared length exceeds
+  the bytes on disk drops 16 613 of 20 779 robot→client packets — the whole video. The
+  corrected evidence, the format invariants that settle it, and the `--video` reassembler
+  are in [`14_raw_protocol_spec.md`](14_raw_protocol_spec.md) §1.4. **Lesson for any future
+  capture on this transport: `tcpdump -s 0`.**
+* Unverified: whether a third party needs the `40/00` + `40/3f` media arm, or whether a
+  bare manage already makes the robot stream type-2. Live sessions did show 1472-byte
+  type-2 floods, but none has been checked against a full-snaplen capture. The two-run
+  experiment that settles it (bare vs `--media`, with `--record-video`) is written out in
+  [`14_raw_protocol_spec.md`](14_raw_protocol_spec.md) §1.4.
+* Unidentified: the `00/3f` frames from `0x01`→`0x02` (1611 frames, every payload prefixed
+  `1d f8`). Not video, not compressed, not the H.264 stream.
 * An earlier `adb shell find` printed `/usr/local/lib/python3.6/dist-packages/...`
   paths that exist on **neither** machine. Treat as an unverified artifact, not
   a finding.

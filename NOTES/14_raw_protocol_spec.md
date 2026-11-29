@@ -98,7 +98,7 @@ receiver `SW_Pro_Uav_Manage_Recv_Deal` @ `0x54f28`:
 u8  len_lo                          whole packet, header included
 u8  ((len >> 8) & 0x3f) | 0x80      receiver requires (byte1 & 0xc0) == 0x80
 u8  link_id_lo  \                   per-link id handed to the builder as param_5
-u8  link_id_hi  /                   0x441d = DUML control, 0x71ec = media/stream
+u8  link_id_hi  /                   0x1d44 = DUML control, 0x71ec = media/stream
 u16 seq_field                       13-bit counter in bits 3..15, 3 flag bits in 0..2
 u8  type                            see the table below
 u8  xor                             XOR of bytes[0:7]  (SW_CheckSum @ 0x53e7c)
@@ -129,7 +129,7 @@ negotiated, not fixed: 3 is the norm but 4-slot packets exist, so `parse_packet(
 for `n` from the invariant `duml_len == len(body) - 8n - 2`. Type-4 packets carry header
 `seq_field = 0`; the channel slots echo the counters seen on the wire and each slot tracks
 its own stream. In type-5, `ctr` is a plain per-packet counter and `rel_x` is per-link
-state rather than a counter: it is 0 on the DUML control link (`0x441d`) in one capture and
+state rather than a counter: it is 0 on the DUML control link (`0x1d44`) in one capture and
 a constant 96 on the media link (`0x71ec`) in the other.
 
 **The manage request — the piece that gates everything.** A peer with no session gets
@@ -163,7 +163,7 @@ is just `Udp_Create(port)`.
 `192.168.1.172:10607`, source port 10608:
 
 ```
-tx 30801d44 0000 00 e9 1046 64006400c0051400006400...   manage, link id 0x441d
+tx 30801d44 0000 00 e9 1046 64006400c0051400006400...   manage, link id 0x1d44
 rx 09801d44 0000 00 d0 01                               manage ack: accepted
 rx 22801d44 0000 01 fa 1046 1046 ...                    robot adopted 0x4610 on all 3 channels
 tx 3a801d44 0000 04 e7 <channels> 1800 5518 0420 0209 <seq> 0001 <payload> a09b
@@ -231,21 +231,68 @@ Also worth noting: the 470-byte robot→client packets that look like a separate
 simply 1472-byte type-2 stream packets truncated by the capture snaplen — same transport,
 same header, same checksum.
 
-### 1.4 The media session — a second link, and its payload is encrypted (VERIFIED negative)
+### 1.4 The media links — UDP 10607 carries **plaintext H.264 720p** (VERIFIED on the wire)
 
-The app opens a **second `sw_v2_proto` link on the same socket** for media. One UDP socket
-on sport 10608 carries both links, interleaved, distinguished only by the `link_id` field:
+**Correction.** An earlier revision of this section claimed the bulk payload on this
+transport was encrypted and that no camera was reachable over WiFi. That was wrong, and the
+mistake is worth recording because it is a trap in the capture, not in the protocol: the
+captures were taken with `snaplen 512`, so every 1500-byte bulk packet arrives cut to 470
+payload bytes. A parser that rejects a packet whose declared length exceeds the bytes on
+disk silently drops **16 613 of 20 779** robot→client packets in `hs.pcap` — 7.8 MB, which
+is the entire video. What is left looks like a trickle of control traffic with a few
+odd small packets. `parse_packet` now accepts truncated packets (`truncated: true`, no
+`frames`) and `--selftest` decodes 22 537 / 22 537 packets.
 
-| link | role | manage request |
-|---|---|---|
-| `0x441d` | control (the one §1.3 describes) | seen in neither capture — the capture starts mid-session |
-| `0x71ec` | media | `3080ec710000002d` + `608f` (random seq_field) + the **same** QoS tail as the control link |
+With the truncation handled, the picture is plain. The robot sends **two independent
+`sw_v2_proto` links on one socket**, and **both carry H.264**:
 
-The media manage is byte-identical to the control manage apart from `link_id` and the
-random seq_field — `--selftest` asserts that. So one client can hold both links with one
-manage each and no other setup. The media manage is answered like the control one
-(`0980ec710000001401`). The app then arms the stream with two `0x40`-cmdset frames to
-receiver **`0x28`** (the media host), on type-5, on the media link's own counter sequence:
+| link | robot→client packets | type-2 stream | DUML type-1 | video bytes (as captured) |
+|---|---|---|---|---|
+| `0x1d44` | 11 169 | 8 950 | 2 219 | 3 985 532 |
+| `0x71ec` | 9 609 | 7 975 | 1 595 + 39 type-3 | 3 553 747 |
+
+Both streams decode to **1280×720**. At the full 1472-byte payload size that is roughly
+166 KiB/s per link (~1.3 Mbit/s). The two links carry different bytes at the same sequence
+number and never share a payload prefix, so they are two separate encodes, not a
+retransmission of one.
+
+**The payload is Annex-B H.264, established by the format's own invariants.** A NAL header
+byte carries `forbidden_zero_bit` as its top bit, which the standard requires to be zero;
+random or encrypted data sets it about half the time. Measured over the concatenated
+type-2 payloads:
+
+| capture | link | start codes | with `forbidden_zero_bit` set | `00 00 03` emulation bytes | SPS | PPS | non-IDR slices | AUD |
+|---|---|---|---|---|---|---|---|---|
+| `hs` | `0x1d44` | 1148 | **0** | 30 | 13 | 13 | 936 | 184 |
+| `hs` | `0x71ec` | 1044 | **0** | 22 | 11 | 11 | 875 | 146 |
+| `sdr_cap` | `0x1d44` | 2804 | 1 | 59 | 28 | 29 | 2520 | 223 |
+
+The single set bit in `sdr_cap` is one false start code manufactured by a truncation gap;
+`--selftest` therefore asserts on the ratio (< 5 %), not the count. A real decoder agrees:
+PyAV's H.264 decoder produces 1280×720 frames from `--video` output for both links. The
+SPS parses as `profile_idc=77` (Main), `constraint_set1|2`, `level_idc=41`, `sps_id=0`,
+identical across all 13 records, and its bytes contain the `00 00 03 00 02` /
+`00 00 03 00 78` emulation-prevention pattern that real encoder SPS records carry.
+
+Type-2 bodies carry the same 12-byte reliable-style prefix as a type-5 body, then the
+video, which is **split across packet boundaries** — a slice NAL runs on from one type-2
+packet into the next with no per-packet framing:
+
+```
+u16 prev_seq_field | u16 cur_seq_field | u32 0 | u16 ctr | u16 x | <H.264 bytes, continued>
+```
+
+`x` is not constant here (0..7 and more across the bulk population), unlike the type-5
+`rel_x`. The `00 00 00 01 09 10` sequence that ends many small type-2 bodies is **not a
+framing delimiter** — it is an AUD NAL (`nal_unit_type` 9) that happens to land at the end
+of those packets. `mb_parse_message_nal @ 0x2dd14` in `libduml_frwk.so` is the receiver's
+AUD matcher; it sits in the HPI channel code next to `mb_hpi_channel_create @ 0x2dbda`,
+i.e. the on-SoC path from the encoder, not the WiFi path.
+
+The app opens the second link with a manage request byte-identical to the control one apart
+from `link_id` and the random seq_field (`--selftest` asserts the tail matches), answered
+`0980ec710000001401`. It then arms media with two `0x40`-cmdset frames to receiver **`0x28`**
+(the media host) on type-5, on that link's own counter sequence:
 
 ```
 40/00  0x02 -> 0x28   payload 01          -> reply type-3  c0/00  0x28 -> 0x02
@@ -254,61 +301,40 @@ receiver **`0x28`** (the media host), on type-5, on the media link's own counter
 ```
 
 That `c0/00` reply is the camera capability report — the model string `W0607_1860AC01`
-matches the `xw607_dz_ap0002_v4` board. First type-2 stream packet follows 26 packets later.
+matches the `xw607_dz_ap0002_v4` board. **Type-3 is the response class of type-5**: every
+`40/x` request on type-5 is answered as `c0/x` (= `0x40 | 0x80`) on type-3, and every
+`00/x` request as `80/x`. Confirmed across `40/00`, `40/02`, `40/07`, `40/0a`, `40/3f`,
+`40/48`.
 
-**Type-3 is the response class of type-5**: every `40/x` request on type-5 is answered as
-`c0/x` (= `0x40 | 0x80`) on type-3, and every `00/x` request as `80/x`. Confirmed across
-`40/00`, `40/02`, `40/07`, `40/0a`, `40/3f`, `40/48`.
+**Consequence for a third-party client:** UDP 10607 is a **camera door as well as a control
+and telemetry door, and it needs no key.** A keyless client that completes the §5 manage
+handshake gets `00/01`, `00/02`, `00/07`, `00/09`, `00/3f`, `40/48` *and* 720p H.264 on the
+same socket. Capture with `tcpdump -s 0` — a short snaplen is what made this look encrypted
+the first time — then `tools/sw_v2_client.py --video CAPTURE.pcap --video-out out` writes
+one `.h264` per link.
 
-Type-2 stream bodies carry a reliable-style sub-header, then the payload:
+**Open question, and it is the only thing standing between this and a working third-party
+camera:** does a third party need the `40/00` + `40/3f` arm above, or does a bare manage
+already make the robot stream type-2 to it? Both captures are of the *app*, so neither
+answers it. The live sessions this tool ran did show 1472-byte type-2 packets arriving, but
+none of them was checked against a full-snaplen capture, so it is not established that they
+were decodable video rather than the truncated heads of them. The experiment that settles
+it, with the robot on the LAN and no DJI app connected:
 
 ```
-u16 prev | u16 cur | u32 0 | u16 ctr | u16 flag | <payload> | 00 00 00 01 09 10
+sudo tcpdump -i en0 -s 0 -w live.pcap udp port 10607 &
+python tools/sw_v2_client.py --host 192.168.1.172 --sport 10608 --manage \
+       --record-video live --keepalive 1 --seconds 20
+python tools/sw_v2_client.py --video live_link1d44.h264   # or feed the file to any H.264 decoder
 ```
 
-The trailing `00 00 00 01 09 10` is **not video content — it is a framing delimiter**, and it
-sits at exactly 2 bytes from the end of the body in 146 of 148 media packets (217 of 226 in
-`sdr_cap.pcap`). The firmware confirms it: `mb_parse_message_nal @ 0x2dd14` in
-`libduml_frwk.so` matches the LE word `0x01000000`, requires the next byte to be `0x09`,
-reports the delimiter as 6 bytes long, and hands back a header struct tagged `21 12 ad de`.
+Run it once bare and once with `--media`, and compare. `--record-video` writes the same
+per-link Annex-B files `--video` reads, and reports the start-code/`forbidden_zero_bit`
+count as it goes, so a keyless stream that is real video is visible in its output.
 
-**The payload between delimiters is encrypted.** Established, not assumed:
-
-- Byte histogram over 30 994 B is uniform: χ² = 248 against 255 expected, min bin 93,
-  max bin 160.
-- **Zero `00 00` pairs** in 30 994 B (random expectation 0.47). Genuine Annex-B H.264
-  carries `00 00 03` emulation-prevention bytes and would show several; there are none.
-- No SPS (`0x67`), PPS (`0x68`) or slice start code anywhere in 146 access units. Only the
-  AUD delimiter appears, 146 times, always NAL type 9.
-- No repeated 16-byte aligned block; the most common 8-byte substring occurs once.
-- Repeating-XOR autocorrelation peaks at 1.25× random at lag 54 — noise, no key period.
-- No keystream reuse: adjacent-payload XOR has at most 4 zero bytes.
-- **FFmpeg itself rejects it.** PyAV's H.264 parser finds **0 NAL units** in all four
-  candidate framings of the type-2 stream (`body[12:]`, `body[12:-6]`+AUD, whole body,
-  `body[8:]`) and in both framings of the `00/3f` stream.
-- 232 decryption attempts (10 keys × 7 modes, then 3 keys × 6 modes × 9 offsets) using every
-  key derivable offline — real SAAK `0727ee9f…`, `module_key c340d362…`, `secret_key`, and
-  six speculative `derive_sym_key` labels — produce no H.264 marker. CTR (whole-stream and
-  per-packet keyed on the sub-header `ctr`), CBC, CFB, OFB, ECB, the `FUN_000109d0`
-  keystream, and plain XOR all fail.
-
-The other bulk channel is encrypted the same way. `00/3f` from `0x01`→`0x02` is the
-high-volume stream on this transport — **1611 frames, 5.0 KiB/s, 21.5 fps** over the 75 s
-capture, against only 0.4–0.6 KiB/s for type-2. Every payload starts with the fixed two
-bytes `1d f8`; the remaining ~240 bytes are uniform-random (the χ² = 3590 of the raw
-concatenation is entirely the two spiked header bins). It is not compressed either: raw
-deflate, zlib and gzip each decode 0 of 60 frames.
-
-Neither `dji_hdvt_uav`, `libduml_frwk.so` nor `dji_sw_uav` imports `AES_encrypt` or
-`AES_set_encrypt_key` — only `libdji_sdr_sec.so` and `libdji_sec.so` do. So the media
-cipher lives in a module we have not decompiled, and the key is not one the §11 ladder
-produces.
-
-**Consequence for a third-party client:** UDP 10607 is a *control-and-telemetry* door with an
-encrypted bulk side-channel. It gives a keyless client `00/01`, `00/02`, `00/07`, `00/3f`
-and `40/48` in the clear, but **no camera**. Getting video off this transport requires the
-media key, which is a separate problem from the §11 ladder. The keyless paths that do carry
-media are the on-device duss bus and the USB CDC gadget.
+The `00/3f` frames from `0x01`→`0x02` (1611 frames, every payload prefixed `1d f8`) are a
+separate channel and are **not** video — they carry no H.264 structure and do not decode.
+What they carry is still unidentified.
 
 ---
 
@@ -810,11 +836,12 @@ not captured; the vbus subjects above are the supported path.
   `sound_id = 0xE0 + n`.
 * `ctrl=1` (camera-SDK mode) is sent by the reference client before video; one server
   ignores it entirely.
-* **The app's own camera path is not reusable.** The DJI app carries media on the
-  `sw_v2_proto` media link `0x71ec` (UDP 10607), not on TCP 40921 — but that payload is
-  encrypted with a key outside the §11 ladder, and FFmpeg parses 0 NAL units out of it.
-  See §1.4. TCP 40921 is the only media door that yields plain H.264, and recent firmware
-  does not open it; the duss bus and the USB CDC gadget are the key-free alternatives.
+* **The app's own camera path is the better one.** The DJI app carries media on the
+  `sw_v2_proto` media links (UDP 10607) as **plaintext Annex-B H.264 at 1280×720**, on two
+  independent links, with no key involved — see §1.4. That path works on current firmware
+  and needs nothing installed on the robot. TCP 40921 is the *SDK* media door; it yields
+  plain H.264 too, but recent firmware does not open it. The duss bus and the USB CDC
+  gadget remain available as well.
 
 ---
 

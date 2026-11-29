@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
 """Compute the SAAK-rooted DUML session keys from a pulled `data/sdr_sec_record`.
 
-This is step 2 of the "keys to talk to the robot over WiFi" path: the ladder that
-`dji_sw_uav` runs to guard UDP 10607 (`protocol: sw_v2_proto`).  The whole ladder
-was decompiled from `tools/sec/libdji_sdr_sec.so` (see
+**Scope note, corrected.** This ladder guards the **SDR air link and the module
+path**, not the app's WiFi channel.  The DJI app never runs the `0x3f/0x99` session
+handshake over UDP 10607 -- zero such frames in either capture, and the robot's
+`/data/sdr_sec_record` stayed byte-identical to our own self-provisioned file
+across live WiFi sessions.  A third party on UDP 10607 needs **no key at all** for
+control, telemetry or the 720p H.264: see NOTES/14_raw_protocol_spec.md §1.3-§1.4.
+What this ladder does buy is `module_key`, the long-lived secret behind the
+air-link/module crypto.
+
+The ladder was decompiled from `tools/sec/libdji_sdr_sec.so` (see
 `tools/ghidra/decompiled/libdji_sdr_sec.so.c` and
 `NOTES/11_offline_harness_overnight.md` §7.1).  This tool reproduces the offline
 part of it exactly:

@@ -139,6 +139,31 @@ through the real stack. Read-only commands only, same discipline as `tools/duml_
 
 ---
 
+## 0.8 Current goal: camera over WiFi, nothing installed on the robot  ← active
+
+**The door is open and needs no key.** UDP 10607 carries **plaintext Annex-B H.264 at
+1280×720** on two independent `sw_v2_proto` links (`0x1d44`, `0x71ec`), ~1.3 Mbit/s each,
+next to the keyless control/telemetry DUML. Evidence, framing and the arm sequence:
+[`14_raw_protocol_spec.md`](14_raw_protocol_spec.md) §1.4. An earlier "the media payload is
+encrypted" conclusion in these notes was **wrong** — it came from `snaplen 512` captures plus
+a parser that discarded truncated packets, which threw away 16 613 of 20 779 bulk packets.
+
+Remaining steps, in order:
+
+* [ ] **Recapture with full snaplen.** `sudo tcpdump -i en0 -s 0 -w live.pcap udp port 10607`.
+      Every existing capture is truncated, so the decoded frames on hand are partial.
+* [ ] **Bare manage vs `--media`, compared.** Does a third party need the `40/00` +
+      `40/3f` arm to receiver `0x28`, or does a plain manage already make the robot stream
+      H.264 to it? Both captures are of the DJI app, so neither answers it. Two runs of
+      `tools/sw_v2_client.py --host <ip> --sport 10608 --manage --record-video live
+      --keepalive 1 --seconds 20`, one with `--media`, settles it.
+* [ ] **Decode the recorded files** and report the real resolution, bitrate and GOP.
+      13 SPS+PPS pairs per 75 s implies an IDR roughly every 3 s.
+* [ ] **Then** decide whether `robomaster_web` grows a `sw_v2` transport: the media path is
+      now viable there, not just the 20020/30030 bridge path.
+
+---
+
 ## 1. Try `dji_verify -H <param key>` offline  ← highest value, untested
 
 `README.md` records that `dji_verify` accepts **`-H <64-hex>`** = a
