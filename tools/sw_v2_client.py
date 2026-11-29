@@ -551,9 +551,31 @@ class Client:
         self.media_ctr = (self.media_seq13 >> 3) & 0xFFFF
         # robot's per-channel {tx,rx} counters, echoed back in our acks
         self.robot_channels = [(0, 0, 0), (0, 0, 0), (0, 0, 0)]
+        # last type-2 seq_field received per link: this is what the app puts in
+        # ack channel slot 0, and it is what keeps the stream flowing (see below)
+        self.rx_stream: dict[int, int] = {}
         # set by --record-video: link_id -> [H.264 payload], filled by _show
         self.video_out = None
         self.video = {}
+        # set by --pcap: path of a pcap holding every packet we sent and received
+        self.pcap_path: str | None = None
+        self._pcap: Any = None
+
+    def _pcap_write(self, data: bytes, src: str, dst: str, sport: int, dport: int):
+        """Log one datagram to --pcap, rebuilt as IP/UDP so tcpdump can read it."""
+        if self.pcap_path is None:
+            return
+        from scapy.all import IP, PcapWriter, Raw, UDP  # noqa: PLC0415
+        if self._pcap is None:
+            self._pcap = PcapWriter(self.pcap_path, sync=True)
+        self._pcap.write(IP(src=src, dst=dst)
+                         / UDP(sport=sport, dport=dport) / Raw(load=data))
+
+    def _tx(self, pkt: bytes):
+        """Send one packet on the session socket, logging it if --pcap is set."""
+        self.sock.sendto(pkt, (self.host, self.port))
+        local = self.sock.getsockname()
+        self._pcap_write(pkt, local[0], self.host, local[1], self.port)
 
     def manage(self, tail: bytes = MANAGE_TAIL, ptype: int = T_MANAGE) -> bytes:
         """Open the session: the robot allocates peer state only for this.
@@ -564,12 +586,42 @@ class Client:
         inside the window of that counter, so seed our state from it.
         """
         pkt = build_manage(self.link_id, self.manage_seqf, tail, ptype)
-        self.sock.sendto(pkt, (self.host, self.port))
+        self._tx(pkt)
         base = seq_of(self.manage_seqf)
         self.seq13 = (base + 1) & 0x1FFF
         self.prev_seqf = self.manage_seqf
         self.ctr = (base >> 3) & 0xFFFF
         return pkt
+
+    def _ack_channels(self, link_id: int | None = None) -> list:
+        """Channel slots to put in our acks.
+
+        This is the flow control, and missing it is why a third-party client
+        stalls after ~100 packets.  In hs.pcap the app's slot 0 is not a copy of
+        the robot's slot 0: it is the seq_field of the last type-2 packet it has
+        received on that link, in both the tx and rx half.  The stream's own
+        seq_field advances by exactly 8 per packet.
+
+        Live, the window is 99 packets and the discipline is strict stop-and-wait:
+        with no acks at all the robot delivers exactly 99 type-2 packets in 3.8 s
+        and then goes silent for the rest of the session.  Across every ack of a
+        reference run the sequence numbers it had sent beyond our last ack was
+        exactly 0, and each ack advanced slot 0 by a mean of 776 seqs = 97 packets.
+        So our ack *rate* is the throttle and the encoder rate-controls to it:
+        1 ack/s gives 94 pkt/s and 1.0 Mbit/s, 10 ack/s gives 188 pkt/s and
+        2.0 Mbit/s, both at 25 fps -- the robot spends the extra bandwidth on
+        bits per frame (4442 B/frame vs 8868 B/frame), not on more frames.
+        Echo the robot's own slots instead (as our first clients did) and you get
+        one window and then silence.
+
+        Slots 1 and 2 stay the robot's own values, which is what the app does.
+        """
+        lid = self.link_id if link_id is None else link_id
+        ch = [list(t) for t in self.robot_channels]
+        rx = self.rx_stream.get(lid)
+        if ch and rx is not None:
+            ch[0][0] = ch[0][1] = rx
+        return [tuple(c) for c in ch]
 
     def send(self, cmd_set: int, cmd_id: int, payload: bytes = b"",
              dst: int = 0x09, src: int = 0x02, frame_seq: int | None = None,
@@ -596,8 +648,8 @@ class Client:
             self.seq13 = (self.seq13 + 1) & 0x1FFF
             self.ctr = (self.ctr + 1) & 0xFFFF
         else:
-            pkt = build_control(0, self.robot_channels, frame, link_id=lid)
-        self.sock.sendto(pkt, (self.host, self.port))
+            pkt = build_control(0, self._ack_channels(lid), frame, link_id=lid)
+        self._tx(pkt)
         return pkt
 
     def media_arm(self) -> list:
@@ -607,15 +659,19 @@ class Client:
         QoS tail as the control link, only link_id and the random seq_field differ —
         then sends two 0x40-cmdset frames to the media host 0x28 on type-5, on that
         link's own counter sequence.  The robot answers each as cmd_set|0x80 on
-        type-3, and c0/00 returns the camera model string.  The type-2 payload that
-        follows is encrypted (NOTES/14 1.4).
+        type-3, and c0/00 returns the camera model string.  Live, this does NOT arm
+        a separate media channel: the manage on 0x71ec creates a *second session
+        link* and the robot streams video on it the same way it streams on 0x1d44.
+        A bare manage on 0x1d44 already streams, so none of this is needed for the
+        camera (NOTES/14 1.4).  The 0x71ec seen in hs.pcap is the app's second
+        link, not a media-only link.
         """
         self.media_seq13 = random.randrange(1, 0x2000)
         self.media_seqf = seq_field(self.media_seq13)
         self.media_prev = self.media_seqf
         self.media_ctr = (self.media_seq13 >> 3) & 0xFFFF
         out = [build_manage(LINK_ID_MEDIA, self.media_seqf, MANAGE_TAIL, T_MANAGE)]
-        self.sock.sendto(out[-1], (self.host, self.port))
+        self._tx(out[-1])
         for cmd_id, pay in ((0x00, b"\x01"), (0x3f, b"\xfe\x00")):
             frame = build_frame(0x40, cmd_id, pay, src=0x02, dst=0x28,
                                 seq=self.frames_sent, flags=0x20)
@@ -626,19 +682,27 @@ class Client:
             self.media_prev = seqf
             self.media_seq13 = (self.media_seq13 + 1) & 0x1FFF
             self.media_ctr = (self.media_ctr + 1) & 0xFFFF
-            self.sock.sendto(out[-1], (self.host, self.port))
+            self._tx(out[-1])
         return out
 
     def keepalive(self) -> bytes:
-        """Type-4 ack/control packet, echoing the robot's own channel counters."""
-        pkt = build_control(seq_field(self.seq13), self.robot_channels,
+        """Type-4 ack packet: our stream rx counter in slot 0, the robot's in 1-2."""
+        pkt = build_control(seq_field(self.seq13), self._ack_channels(),
                             link_id=self.link_id)
         self.seq13 = (self.seq13 + 1) & 0x1FFF
-        self.sock.sendto(pkt, (self.host, self.port))
+        self._tx(pkt)
         return pkt
 
     def recv(self):
-        return self.sock.recvfrom(4096)
+        raw, addr = self.sock.recvfrom(4096)
+        local = self.sock.getsockname()
+        self._pcap_write(raw, addr[0], local[0], addr[1], local[1])
+        if len(raw) >= HDR_LEN and raw[6] == T_R2P_STREAM:
+            # track the stream counter here, not only in _show, so a custom pump
+            # that calls recv() directly still sends valid flow-control acks
+            lid = struct.unpack_from("<H", raw, 2)[0]
+            self.rx_stream[lid] = struct.unpack_from("<H", raw, 4)[0]
+        return raw, addr
 
     def _show(self, raw: bytes, addr, show_all: bool = False):
         w = parse_packet(raw)
@@ -747,8 +811,11 @@ def main() -> int:
                     help="send the manage request first: this is what makes the robot "
                          "allocate session state for our ip:port")
     ap.add_argument("--media", action="store_true",
-                    help="arm the media link (manage on 0x71ec + 40/00 + 40/3f to 0x28); "
-                         "the type-2 payload that follows is encrypted")
+                    help="open a second session link 0x71ec (manage + 40/00 + 40/3f to "
+                         "0x28); NOT needed for video -- a bare --manage already streams")
+    ap.add_argument("--pcap", metavar="OUT",
+                    help="write every packet of the session to OUT (full length, "
+                         "unlike a tcpdump capture with a snaplen limit)")
     ap.add_argument("--keepalive", type=float, default=0.0, metavar="SEC",
                     help="during --listen, send a type-4 ack every SEC seconds")
     ap.add_argument("--poll", action="store_true",
@@ -768,6 +835,8 @@ def main() -> int:
         ap.error("--host is required for live modes")
 
     c = Client(a.host, a.port, a.sport, seq13=a.seq13, ctr=a.ctr, link_id=a.link_id)
+    if a.pcap:
+        c.pcap_path = a.pcap
     if a.manage:
         pkt = c.manage()
         print(f"tx {len(pkt)}B manage  {pkt.hex()}")

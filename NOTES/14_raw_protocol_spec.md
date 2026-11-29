@@ -313,28 +313,135 @@ same socket. Capture with `tcpdump -s 0` — a short snaplen is what made this l
 the first time — then `tools/sw_v2_client.py --video CAPTURE.pcap --video-out out` writes
 one `.h264` per link.
 
-**Open question, and it is the only thing standing between this and a working third-party
-camera:** does a third party need the `40/00` + `40/3f` arm above, or does a bare manage
-already make the robot stream type-2 to it? Both captures are of the *app*, so neither
-answers it. The live sessions this tool ran did show 1472-byte type-2 packets arriving, but
-none of them was checked against a full-snaplen capture, so it is not established that they
-were decodable video rather than the truncated heads of them. The experiment that settles
-it, with the robot on the LAN and no DJI app connected:
+**Open question — closed: a bare manage is enough.** Four 20 s runs against the robot on the
+LAN with no DJI app connected, each captured with `--pcap` (the tool writes every datagram at
+socket length, so there is no snaplen to get wrong — 0 of 3 926 packets truncated in the
+reference run):
 
 ```
-sudo tcpdump -i en0 -s 0 -w live.pcap udp port 10607 &
-python tools/sw_v2_client.py --host 192.168.1.172 --sport 10608 --manage \
-       --record-video live --keepalive 1 --seconds 20
-python tools/sw_v2_client.py --video live_link1d44.h264   # or feed the file to any H.264 decoder
+python tools/sw_v2_client.py --host 192.168.1.172 --sport 10701 --manage \
+       --keepalive 1 --seconds 20 --pcap ab.pcap --record-video ab
 ```
 
-Run it once bare and once with `--media`, and compare. `--record-video` writes the same
-per-link Annex-B files `--video` reads, and reports the start-code/`forbidden_zero_bit`
-count as it goes, so a keyless stream that is real video is visible in its output.
+| run | flags | type-2 pkts | video | decoded | kbit/s |
+|---|---|---|---|---|---|
+| manage only | `--manage --keepalive 1` | 1 928 | 2 514 296 B | 566 frames | 1 006 |
+| manage + `--media` | `+ --media` | 99 | 126 193 B | 0 (starts mid-GOP) | 46 |
+| manage, no acks | `--manage` alone | 99 | 119 278 B | 0 (starts mid-GOP) | 253 (3.8 s burst) |
+| manage, fast acks | `--keepalive 0.1` | 3 771 | 5 019 341 B | 566 frames | 2 007 |
 
-The `00/3f` frames from `0x01`→`0x02` (1611 frames, every payload prefixed `1d f8`) are a
-separate channel and are **not** video — they carry no H.264 structure and do not decode.
-What they carry is still unidentified.
+So: **no `40/00` / `40/3f` arm is needed.** `--manage` on its own makes the robot stream
+decodable 720p H.264 to a keyless third party. `--media` is not a media arm at all — it moves
+the *whole session* to link `0x71ec` instead of `0x1d44`, and the robot serves that link the
+same way but the run only ever got its first 99-packet window. The `0x71ec` link in `hs.pcap`
+was the app's second link, not a separate media channel.
+
+#### 1.4.1 Flow control: stop-and-wait over a 99-packet window
+
+This is the part that decides whether a third-party receiver works at all, and it is not
+documented anywhere in the SDK.
+
+The robot sends **exactly 99 type-2 packets** and then stops. With no acks at all (`--manage`
+with no `--keepalive`) the session ends there: 99 packets, 119 278 B, all of it delivered
+inside 3.8 s, then silence for the remaining 16 s. To continue, we send a **type-4** packet
+whose channel slot 0 carries the `seq_field` of the last type-2 packet we received:
+
+```
+offset  value
+0x08    u16 channel[0].tx = last type-2 seq_field received   <-- the window credit
+0x0a    u16 channel[0].rx = same value
+0x0c    u16 channel[1..2]  = the robot's own values, echoed
+```
+
+Verified in `recv()`/`_channels()`: slot 0 tracks the stream counter, slots 1 and 2 echo the
+robot. The robot's own type-2 `seq_field` advances by exactly **8 per packet** (1 926 of 1 926
+steps in the reference run), so slot 0 is a byte/sequence credit, not a message counter.
+
+The window is strict. Across all 19 acks of the reference run the number of sequence numbers
+the robot had sent **beyond** our last ack was **exactly 0** — it never sends ahead of the
+credit. And each ack advances slot 0 by a mean of 776 sequence numbers = **97 packets**, which
+is the window. Consequences:
+
+* **Our ack rate is the throttle, and the robot adapts the encoder to it.** 1 ack/s → 93.9
+  pkt/s → 0.98 Mbit/s. 10 ack/s → 188 pkt/s → 2.0 Mbit/s. The frame count is the same in both
+  runs (566 decoded frames in a 20 s window, 25 fps) — only the **bits per frame** change,
+  4 442 B/frame at 1 ack/s vs 8 868 B/frame at 10 ack/s. The robot is rate-controlling to the
+  delivery rate it observes, so a slow receiver gets a lower-quality picture, not dropped frames.
+* **A receiver that echoes the robot's own slots instead of the stream counter gets one window
+  and nothing more** — that is what the earliest versions of this tool did, and it is why a
+  session looked like "the robot sends ~100 packets then goes quiet".
+* `live_fast.pcap` is the failure mode of a *broken* ack: 280 acks, all with slot 0 stuck at
+  one value (`39208`, 1 distinct), and the robot delivered 97 packets total.
+
+#### 1.4.2 The encoder: 720p Main@L4.1, multi-slice, **rolling intra refresh, no IDR**
+
+Parsed from the recorded Annex-B (`ab_fastack_link441d.h264`, 5 019 341 B):
+
+| property | value |
+|---|---|
+| dimensions / format | 1280×720, yuv420p, 25 fps |
+| profile / level | Main (`profile_idc=0x4d`) @ 4.1 (`level_idc=0x29`) |
+| slices per frame | 5 slices of 720 MBs (`first_mb_in_slice` = 0, 720, 1440, 2160, 2880; 3 600 MBs = 1280×720) |
+| NAL mix | 1 961 slice NALs, 609 AUD (type 9), 13 SPS, 13 PPS, 5 SEI |
+| IDR NALs | **0** |
+| `log2_max_frame_num` | 4 (`frame_num` cycles 0..15) |
+| GOP | 45 frames = 1.80 s, implemented as a **rolling refresh** |
+
+The GOP is not an IDR boundary. Every 45 frames the encoder emits 5-slice access units for 5
+consecutive frames and converts one slice per frame to `slice_type=I`, walking the slice index
+forward — slice 3 intra at frame 0, slice 4 at 1, then slice 0 at 42, slice 1 at 43, slice 2 at
+44, slice 3 at 45, slice 4 at 46, and so on. Between refreshes every slice is P. So the whole
+picture is intra-refreshed once per 1.8 s with no keyframe ever.
+
+That is exactly why a third-party client works: **there is no random-access point to wait
+for.** A client that joins mid-stream decodes immediately, and any error is swept out within
+1.8 s. It also explains why the 99-packet runs decode to 0 frames — they start mid-GOP *and*
+carry no SPS/PPS (`SPS x0 PPS x0`), so the decoder has nothing to initialise from. The 13
+SPS+PPS pairs in a 20 s run are a periodic parameter refresh every 45 frames, not IDR markers.
+
+All frames are distinct: 566 decoded frames, 566 unique luma hashes.
+
+#### 1.4.3 What the camera is looking at, measured without a vision model
+
+Per-pixel statistics over the decoded frames (the model serving this session is text-only, so
+the scene is characterised numerically instead):
+
+```
+frame      Y_mean  Y_std  Ymin Ymax    U     V   edge%  >200%
+    0        96.1    46.6     0  255 127.6 124.4   33.8     3.0
+  113        85.4    49.3     0  255 127.2 123.9   43.2     3.7
+  560        84.9    49.1     0  255 127.0 124.0   44.3     3.7
+```
+
+Full 0–255 range, ~40% of pixels above an edge threshold, chroma centred on neutral
+(U≈127, V≈124) — a real, well-exposed, detailed indoor scene, not noise or a test pattern.
+75.2% of pixels are static (per-pixel stdev < 3) and motion is concentrated in one horizontal
+band: rows 300–400 carry 44 295 moving pixels (mean stdev 8.8) while rows 0–200 and 500–720
+are flat at stdev ≈ 1.6. That band sits at the vertical centre of the frame, which is where
+the S1's own chassis/gimbal enters its own view. The scene is essentially still; the camera is
+not moving.
+
+#### 1.4.4 `00/3f` is multiplexed from four senders, and the encrypted one is app-only
+
+An earlier note called `00/3f` "a separate channel, still unidentified". It is four different
+things, distinguished by sender:
+
+| sender | payload len | count in a 20 s own session | content |
+|---|---|---|---|
+| `0x09` | 13 | 21 | `0300000000f5020000e6060000` — static |
+| `0x09` | 21 | 21 | `0e000048440000484432003200...` — static, ASCII `HD..HD2.2` |
+| `0x28` | 50 | 20 | `12100001000401000003000a0300140300...` — static, a table of u16s |
+| `0xa9` | 60 | 91 | `a500` + `"00000000000000000000000000000000"` + `.` + `"ABCDEFGHIJ0123456789"` + `0000640000` — static |
+
+All four are **announcements, not telemetry**: over 91–137 repetitions each has `unique=1`,
+byte-for-byte identical. The `0x28` sender is the camera receiver, and its 50-byte payload is
+a capability table.
+
+The `1d f8`-prefixed family — `00/3f` from `0x01`→`0x02`, 224–243 B, every payload unique —
+appears **only in `hs.pcap`**, the capture of the DJI app: 1 985 frames there, **zero in every
+one of our own sessions**. It is not something a third party has to produce or consume, and
+it is not video. It is the app's own encrypted side channel, and it is orthogonal to the
+camera path.
 
 ---
 
@@ -836,12 +943,19 @@ not captured; the vbus subjects above are the supported path.
   `sound_id = 0xE0 + n`.
 * `ctrl=1` (camera-SDK mode) is sent by the reference client before video; one server
   ignores it entirely.
-* **The app's own camera path is the better one.** The DJI app carries media on the
-  `sw_v2_proto` media links (UDP 10607) as **plaintext Annex-B H.264 at 1280×720**, on two
-  independent links, with no key involved — see §1.4. That path works on current firmware
-  and needs nothing installed on the robot. TCP 40921 is the *SDK* media door; it yields
-  plain H.264 too, but recent firmware does not open it. The duss bus and the USB CDC
-  gadget remain available as well.
+* **The app's own camera path is the better one, and it is now VERIFIED live.** The DJI app
+  carries media on the `sw_v2_proto` links (UDP 10607) as **plaintext Annex-B H.264 at
+  1280×720**, with no key involved — see §1.4. A keyless third party gets it from a bare
+  manage handshake; no `40/00` / `40/3f` media arm is required. Two things a transport must
+  get right, both measured in §1.4.1/§1.4.2:
+  * **Ack the stream or it stops.** The robot sends a 99-packet window and waits for a type-4
+    ack carrying the last type-2 `seq_field` in channel slot 0. Ack rate is the throttle and
+    the encoder rate-controls to it (1 ack/s → 1.0 Mbit/s, 10 ack/s → 2.0 Mbit/s, same 25 fps).
+  * **There is no IDR to wait for.** 720p Main@L4.1, 5 slices/frame, rolling intra refresh with
+    a 45-frame (1.8 s) cycle. Join mid-stream and decode immediately; errors clear in 1.8 s.
+    Do require SPS/PPS before decoding — the robot re-sends them every 45 frames.
+  TCP 40921 is the *SDK* media door; it yields plain H.264 too, but recent firmware does not
+  open it. The duss bus and the USB CDC gadget remain available as well.
 
 ---
 
@@ -895,4 +1009,10 @@ on-device bus and the enabled USB-CDC channel; SDK/work mode **is** a prerequisi
 receiver byte is the FC dispatcher (`13` §2.1). Also settled: the app's UDP 10607 transport
 is `sw_v2_proto` + **DUML v2** with a known CRC-16 and **no session-key encryption** — the
 codec is VERIFIED on 1817 live frames (§1.3), and the reason our own frames go unanswered is
-client registration, not the SAAK ladder.
+client registration, not the SAAK ladder. Also settled on hardware, in §1.4: **UDP 10607
+delivers plaintext 720p H.264 to a keyless third party from a bare manage handshake** — no
+media arm, no key, nothing installed on the robot. The stream is real video (566 unique
+decoded frames, full 0–255 luma range), the encoder is Main@L4.1 25 fps with 5 slices/frame
+and a 45-frame rolling intra refresh and **no IDR**, and flow control is a 99-packet
+stop-and-wait window driven by the type-4 ack's channel slot 0. The `1d f8` `00/3f` family is
+the app's own encrypted side channel and never appears in a third-party session (§1.4.4).

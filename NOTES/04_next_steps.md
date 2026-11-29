@@ -139,28 +139,58 @@ through the real stack. Read-only commands only, same discipline as `tools/duml_
 
 ---
 
-## 0.8 Current goal: camera over WiFi, nothing installed on the robot  ← active
+## 0.8 Goal: camera over WiFi, nothing installed on the robot  ← DONE, working end to end
 
 **The door is open and needs no key.** UDP 10607 carries **plaintext Annex-B H.264 at
-1280×720** on two independent `sw_v2_proto` links (`0x1d44`, `0x71ec`), ~1.3 Mbit/s each,
-next to the keyless control/telemetry DUML. Evidence, framing and the arm sequence:
+1280×720**, 25 fps, 1.0–2.0 Mbit/s depending on how fast we ack, next to the keyless
+control/telemetry DUML. A keyless `--manage` handshake is the whole requirement. Evidence,
+framing and the arm sequence:
 [`14_raw_protocol_spec.md`](14_raw_protocol_spec.md) §1.4. An earlier "the media payload is
 encrypted" conclusion in these notes was **wrong** — it came from `snaplen 512` captures plus
 a parser that discarded truncated packets, which threw away 16 613 of 20 779 bulk packets.
 
-Remaining steps, in order:
+**Answer: a bare manage is enough, and the camera path is fully working.** Four 20 s runs
+against the robot on the LAN with no DJI app connected, captured at socket length with the
+tool's own `--pcap` (0 of 3 926 packets truncated). Full evidence in
+[`14_raw_protocol_spec.md`](14_raw_protocol_spec.md) §1.4.1–§1.4.4.
 
-* [ ] **Recapture with full snaplen.** `sudo tcpdump -i en0 -s 0 -w live.pcap udp port 10607`.
-      Every existing capture is truncated, so the decoded frames on hand are partial.
-* [ ] **Bare manage vs `--media`, compared.** Does a third party need the `40/00` +
-      `40/3f` arm to receiver `0x28`, or does a plain manage already make the robot stream
-      H.264 to it? Both captures are of the DJI app, so neither answers it. Two runs of
-      `tools/sw_v2_client.py --host <ip> --sport 10608 --manage --record-video live
-      --keepalive 1 --seconds 20`, one with `--media`, settles it.
-* [ ] **Decode the recorded files** and report the real resolution, bitrate and GOP.
-      13 SPS+PPS pairs per 75 s implies an IDR roughly every 3 s.
-* [ ] **Then** decide whether `robomaster_web` grows a `sw_v2` transport: the media path is
-      now viable there, not just the 20020/30030 bridge path.
+| run | type-2 pkts | video | decoded | kbit/s |
+|---|---|---|---|---|
+| `--manage --keepalive 1` | 1 928 | 2 514 296 B | 566 frames | 1 006 |
+| `--manage --media --keepalive 1` | 99 | 126 193 B | 0 (no SPS/PPS) | 46 |
+| `--manage` (no acks) | 99 | 119 278 B | 0 (no SPS/PPS) | 253 (3.8 s burst) |
+| `--manage --keepalive 0.1` | 3 771 | 5 019 341 B | 566 frames | 2 007 |
+
+Steps, now closed:
+
+* [x] **Recapture with full snaplen.** Solved better than `tcpdump -s 0`: `--pcap` writes every
+      datagram from the socket itself, so there is no snaplen to get wrong. Confirmed 0
+      truncated packets, and the recorded Annex-B decodes end to end.
+* [x] **Bare manage vs `--media`.** Bare manage streams decodable 720p. `--media` is not a
+      media arm at all — it moves the whole session to link `0x71ec`, which the robot serves
+      the same way; the earlier "the `--media` arm is ignored" reading was wrong. `0x71ec` in
+      `hs.pcap` was the app's *second* link, not a media channel.
+* [x] **Decode and report.** 1280×720 yuv420p, 25 fps, H.264 **Main@L4.1**, 5 slices/frame of
+      720 MBs each. **No IDR frames at all**: the GOP is a 45-frame (1.80 s) *rolling intra
+      refresh* that walks one of the 5 slices to `slice_type=I` per frame. The 13 SPS+PPS pairs
+      per 20 s are a periodic parameter refresh every 45 frames, not IDR markers — which is why
+      the 99-packet runs decode to 0 frames (they carry no SPS/PPS). All 566 decoded frames are
+      distinct. Bitrate is rate-controlled by our ack rate, not fixed.
+* [x] **Flow control, the thing that actually gates a third-party receiver.** The robot sends a
+      **99-packet window** and then stops; the type-4 ack's **channel slot 0** must carry the
+      last received type-2 `seq_field` (which advances by exactly 8 per packet). Beyond-credit
+      slack is exactly 0 — strict stop-and-wait. Our ack rate is the throttle and the encoder
+      adapts quality to it: 1 ack/s → 94 pkt/s → 1.0 Mbit/s at 4 442 B/frame; 10 ack/s →
+      188 pkt/s → 2.0 Mbit/s at 8 868 B/frame, same 25 fps and same 566 frames.
+* [x] **`00/3f` identified.** Four senders, not one: `0x09` (13 B and 21 B), `0x28` (50 B
+      capability table), `0xa9` (60 B, carries `ABCDEFGHIJ0123456789`) — all four byte-for-byte
+      static, so announcements, not telemetry. The `1d f8` family from `0x01` is the app's own
+      encrypted side channel: 1 985 frames in the app capture, **zero in any of our sessions**.
+      It is orthogonal to the camera path and a third party never needs it.
+* [ ] **Decide whether `robomaster_web` grows a `sw_v2` transport.** The media path is now
+      proven viable there, not just the 20020/30030 bridge path. The transport needs three
+      things and nothing else: manage handshake, type-4 stream acks with slot 0 = last
+      `seq_field`, and an Annex-B H.264 sink that waits for SPS/PPS but never for an IDR.
 
 ---
 

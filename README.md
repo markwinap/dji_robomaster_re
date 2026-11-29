@@ -255,12 +255,29 @@ telemetry only.  Details in
 **does** carry video. The SAAK-rooted session-key ladder in `libdji_sdr_sec.so` guards the
 SDR/air-link and module path; the app never runs that handshake over WiFi, and a third-party
 client that completes the plain `sw_v2_proto` manage request gets telemetry **and** the
-camera with no key. On that transport the robot sends two independent links (`0x1d44`,
-`0x71ec`), each carrying **plaintext Annex-B H.264 at 1280×720** (~1.3 Mbit/s) alongside the
-DUML frames. So the camera needs neither TCP 40921 (closed on current firmware) nor a
-robot-side bridge. Protocol, evidence and the reassembler:
+camera with no key. On that transport the robot sends **plaintext Annex-B H.264 at
+1280×720**, 25 fps, alongside the DUML frames. So the camera needs neither TCP 40921 (closed
+on current firmware) nor a robot-side bridge.
+
+**Confirmed live, end to end.** A keyless `--manage` handshake alone is sufficient — no media
+arm, nothing installed on the robot, no DJI app connected. A 20 s run at 10 acks/s yielded
+5 019 341 B of Annex-B decoding to **566 distinct 1280×720 frames** at 2.0 Mbit/s. Two
+mechanics make or break a receiver:
+
+* **Flow control is a 99-packet stop-and-wait window.** The robot sends 99 type-2 packets and
+  halts; the type-4 ack's channel slot 0 must carry the last received type-2 `seq_field`
+  (which advances by exactly 8 per packet). Our ack rate is the throttle and the encoder
+  rate-controls to it — 1 ack/s gives 1.0 Mbit/s, 10 ack/s gives 2.0 Mbit/s, at the same
+  25 fps. Echo the robot's own counters instead and you get one window, then silence.
+* **There is no IDR frame.** Main@L4.1, 5 slices/frame, and a **45-frame (1.8 s) rolling intra
+  refresh** that walks one slice to `slice_type=I` per frame. A client can join mid-stream and
+  decode immediately, and errors clear within 1.8 s — but it must wait for SPS/PPS, which the
+  robot re-sends every 45 frames rather than at a keyframe.
+
+Protocol, evidence and the reassembler:
 [`NOTES/14_raw_protocol_spec.md`](NOTES/14_raw_protocol_spec.md) §1.3–§1.4,
-`tools/sw_v2_client.py --video` / `--record-video`. Capture with `tcpdump -s 0`: a short
+`tools/sw_v2_client.py --video` / `--record-video`. Prefer the tool's `--pcap` over tcpdump:
+it writes every datagram at socket length, so there is no snaplen to get wrong — a short
 snaplen is what made this payload look encrypted in an earlier pass.
 
 ## DJI software stack
