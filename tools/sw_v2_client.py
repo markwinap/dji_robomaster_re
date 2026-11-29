@@ -27,6 +27,8 @@ Wire format (all derived from the live capture and cross-checked against
                           The H.264 is **plaintext Annex-B at 1280x720** and a slice
                           NAL runs straight across packet boundaries, so concatenate
                           body[12:] per link in capture order -- see --video.
+                          The encoder has **no IDR frames**: 45-frame rolling intra
+                          refresh, and slice geometry varies -- see --analyze.
 
   DUML v2 frame, 10-byte header (NOT the 11-byte v1 header of NOTES/14 §2)
     u8 0x55 | u8 len | u8 0x04 | u8 flags | u8 from | u8 to
@@ -59,9 +61,11 @@ is exactly how an earlier revision of this tool concluded the media was encrypte
 from __future__ import annotations
 
 import argparse
+import collections
 import functools
 import operator
 import random
+import re
 import socket
 import struct
 import sys
@@ -524,6 +528,138 @@ def extract_video(pcap: str, out_prefix: str | None = None) -> dict:
     return out
 
 
+# ------------------------------------------------------- recorded-stream analysis
+def _unescape(nal: bytes) -> bytes:
+    """Undo emulation_prevention_three_byte so slice headers can be bit-read."""
+    out = bytearray()
+    i = 0
+    while i < len(nal):
+        if i + 2 < len(nal) and nal[i] == 0 and nal[i + 1] == 0 and nal[i + 2] == 3:
+            out += nal[i:i + 2]
+            i += 3
+        else:
+            out.append(nal[i])
+            i += 1
+    return bytes(out)
+
+
+class _BitReader:
+    """Big-endian bit cursor, enough for H.264 slice headers."""
+
+    def __init__(self, buf: bytes):
+        self.buf, self.pos = buf, 0
+
+    def u(self, n: int) -> int:
+        v = 0
+        for _ in range(n):
+            v = (v << 1) | ((self.buf[self.pos >> 3] >> (7 - (self.pos & 7))) & 1)
+            self.pos += 1
+        return v
+
+    def ue(self) -> int:
+        zeros = 0
+        while self.u(1) == 0:
+            zeros += 1
+        return (1 << zeros) - 1 + self.u(zeros) if zeros else 0
+
+
+SLICE_TYPES = {0: "P", 1: "B", 2: "I", 3: "SP", 4: "SI",
+               7: "P", 8: "B", 9: "I", 10: "SP", 11: "SI"}
+
+
+def analyze_h264(path: str) -> dict:
+    """Report the encoder parameters of a recorded Annex-B stream.
+
+    This is how NOTES/14 1.4.2 was established, and it needs no external decoder.
+    Two surprises.  The S1 camera emits **no IDR frames at all**: its 45-frame GOP
+    is a rolling intra refresh that walks one of the five slices per frame to
+    slice_type=I, so a third-party client can join mid-stream and decode
+    immediately, and any error is swept out inside 1.8 s.  The cost is that there
+    is no keyframe to synchronise on -- wait for SPS/PPS (re-sent every 45
+    frames), never for an IDR.  Second, the slice geometry is not constant: the
+    steady-state frames carry 3 slices (first_mb 0/1200/2400) while the 5 frames
+    of each refresh carry 5 slices (0/720/1440/2160/2880), so a receiver cannot
+    assume a fixed slice count.
+    """
+    blob = open(path, "rb").read()
+    starts = [m.start() for m in re.finditer(b"\x00\x00\x01", blob)]
+    nals = []
+    for i, p in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else len(blob)
+        nals.append((blob[p + 3] & 0x1F, _unescape(blob[p + 4:end])))
+    kinds = collections.Counter(t for t, _ in nals)
+
+    # slice headers: first_mb_in_slice starts a frame, so it also gives the
+    # slice count per frame without needing a decoder
+    frames: list[list[str]] = []
+    frame_geo: list[list[int]] = []
+    frame_nums: list[int] = []
+    for t, body in nals:
+        if t not in (1, 5):
+            continue
+        br = _BitReader(body)
+        first_mb, stype = br.ue(), br.ue()
+        br.ue()                      # pic_parameter_set_id
+        frame_nums.append(br.u(4))   # frame_num, log2_max_frame_num = 4
+        if first_mb == 0:
+            frames.append([])
+            frame_geo.append([])
+        if frames:
+            frames[-1].append(SLICE_TYPES.get(stype, str(stype)))
+            frame_geo[-1].append(first_mb)
+    per_frame = collections.Counter(len(f) for f in frames)
+    mb_steps = collections.Counter()
+    for t, body in nals:
+        if t in (1, 5):
+            mb_steps[_BitReader(body).ue()] += 1
+
+    # rolling refresh: which slice index goes intra, and how often
+    intra_at = collections.defaultdict(list)
+    for fi, f in enumerate(frames):
+        for si, st in enumerate(f):
+            if st in ("I", "SI"):
+                intra_at[si].append(fi)
+    cycle = None
+    if intra_at:
+        first = min(intra_at.values(), key=lambda v: (len(v) < 2, v[0] if v else 0))
+        if len(first) > 1:
+            cycle = first[1] - first[0]
+
+    sps = next((b for t, b in nals if t == 7), None)
+    prof = lvl = None
+    if sps:
+        # SPS RBSP: profile_idc, constraint_set flags, level_idc, ...
+        prof, lvl = sps[0], sps[2]
+    # slice geometry is not constant: the 3-slice frames use a different
+    # first_mb_in_slice stride from the 5-slice refresh frames
+    geom = collections.defaultdict(collections.Counter)
+    for fi, f in enumerate(frames):
+        geom[len(f)][tuple(frame_geo[fi])] += 1
+    stats = {
+        "bytes": len(blob), "nals": len(nals), "kinds": dict(kinds),
+        "frames": len(frames), "slices_per_frame": dict(per_frame),
+        "mb_offsets": dict(mb_steps), "idr": kinds.get(5, 0),
+        "intra_slices": sum(len(v) for v in intra_at.values()),
+        "refresh_cycle": cycle, "sps_profile": prof, "sps_level": lvl,
+        "frame_num_distinct": len(set(frame_nums)),
+        "geometry": {k: dict(v) for k, v in geom.items()},
+    }
+    print(f"{path}: {len(blob):,} B, {len(nals)} NALs, {len(frames)} frames")
+    print(f"  SPS profile_idc={prof and hex(prof)} level_idc={lvl and hex(lvl)} "
+          f"({'Main' if prof == 0x4D else '?'} @ {lvl / 10 if lvl else '?'}), "
+          f"frame_num distinct={stats['frame_num_distinct']}")
+    print(f"  slices/frame={dict(per_frame)}")
+    for nf in sorted(geom):
+        print(f"    {nf} slices -> first_mb_in_slice {sorted(geom[nf])} "
+              f"(x{max(geom[nf].values())} frames)")
+    print(f"  IDR NALs={stats['idr']}  intra slices={stats['intra_slices']} "
+          f"-> {'ROLLING intra refresh' if not stats['idr'] and cycle else 'keyframe GOP'}"
+          + (f", cycle={cycle} frames = {cycle / 25:.2f}s" if cycle else ""))
+    for si in sorted(intra_at):
+        print(f"    slice {si} intra at frames {intra_at[si][:8]}")
+    return stats
+
+
 # ------------------------------------------------------------------ live client
 class Client:
     """Minimal slide-window client: fresh session, random initial counters."""
@@ -796,6 +932,9 @@ def main() -> int:
     ap.add_argument("--record-video", metavar="PREFIX",
                     help="live: record the type-2 H.264 during the session, "
                          "writing PREFIX_link####.h264 at the end")
+    ap.add_argument("--analyze", metavar="H264", nargs="*",
+                    help="report the encoder parameters of recorded Annex-B files "
+                         "(profile/level, slices per frame, GOP, IDR vs rolling refresh)")
     ap.add_argument("--host", help="robot IP (AP mode 192.168.2.1, STA mode: discover it)")
     ap.add_argument("--port", type=int, default=10607)
     ap.add_argument("--sport", type=int, default=0, help="bind local port (app uses 10608)")
@@ -829,6 +968,10 @@ def main() -> int:
 
     if a.selftest:
         return selftest(a.selftest)
+    if a.analyze:
+        for path in a.analyze:
+            analyze_h264(path)
+        return 0
     if a.video:
         return 0 if extract_video(a.video, a.video_out) else 1
     if not a.host:

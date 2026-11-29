@@ -269,10 +269,11 @@ mechanics make or break a receiver:
   (which advances by exactly 8 per packet). Our ack rate is the throttle and the encoder
   rate-controls to it — 1 ack/s gives 1.0 Mbit/s, 10 ack/s gives 2.0 Mbit/s, at the same
   25 fps. Echo the robot's own counters instead and you get one window, then silence.
-* **There is no IDR frame.** Main@L4.1, 5 slices/frame, and a **45-frame (1.8 s) rolling intra
-  refresh** that walks one slice to `slice_type=I` per frame. A client can join mid-stream and
-  decode immediately, and errors clear within 1.8 s — but it must wait for SPS/PPS, which the
-  robot re-sends every 45 frames rather than at a keyframe.
+* **There is no IDR frame.** Main@L4.1, and a **45-frame (1.8 s) rolling intra refresh**
+  that walks one slice per frame to `slice_type=I`. Slice geometry is not constant — 3 slices
+  of 1 200 macroblocks in steady state, 5 slices of 720 during each refresh. A client can join
+  mid-stream and decode immediately, and errors clear within 1.8 s — but it must wait for
+  SPS/PPS, which the robot re-sends every 45 frames rather than at a keyframe.
 
 Protocol, evidence and the reassembler:
 [`NOTES/14_raw_protocol_spec.md`](NOTES/14_raw_protocol_spec.md) §1.3–§1.4,

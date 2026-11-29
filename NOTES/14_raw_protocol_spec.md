@@ -381,17 +381,18 @@ Parsed from the recorded Annex-B (`ab_fastack_link441d.h264`, 5 019 341 B):
 |---|---|
 | dimensions / format | 1280×720, yuv420p, 25 fps |
 | profile / level | Main (`profile_idc=0x4d`) @ 4.1 (`level_idc=0x29`) |
-| slices per frame | 5 slices of 720 MBs (`first_mb_in_slice` = 0, 720, 1440, 2160, 2880; 3 600 MBs = 1280×720) |
+| slices per frame | **not constant** — steady state is 3 slices of 1 200 MBs (`first_mb_in_slice` 0 / 1200 / 2400); the 5 frames of each refresh carry 5 slices of 720 MBs (0 / 720 / 1440 / 2160 / 2880). 3 600 MBs = 1280×720 either way |
 | NAL mix | 1 961 slice NALs, 609 AUD (type 9), 13 SPS, 13 PPS, 5 SEI |
 | IDR NALs | **0** |
 | `log2_max_frame_num` | 4 (`frame_num` cycles 0..15) |
 | GOP | 45 frames = 1.80 s, implemented as a **rolling refresh** |
 
-The GOP is not an IDR boundary. Every 45 frames the encoder emits 5-slice access units for 5
-consecutive frames and converts one slice per frame to `slice_type=I`, walking the slice index
-forward — slice 3 intra at frame 0, slice 4 at 1, then slice 0 at 42, slice 1 at 43, slice 2 at
-44, slice 3 at 45, slice 4 at 46, and so on. Between refreshes every slice is P. So the whole
-picture is intra-refreshed once per 1.8 s with no keyframe ever.
+The GOP is not an IDR boundary. Every 45 frames the encoder switches to 5-slice access
+units for 5 consecutive frames and converts one slice per frame to `slice_type=I`, walking
+the slice index forward — slice 3 intra at frame 0, slice 4 at 1, then slice 0 at 42,
+slice 1 at 43, slice 2 at 44, slice 3 at 45, slice 4 at 46, and so on. Between refreshes
+every slice is P. So the whole picture is intra-refreshed once per 1.8 s with no keyframe
+ever.
 
 That is exactly why a third-party client works: **there is no random-access point to wait
 for.** A client that joins mid-stream decodes immediately, and any error is swept out within
@@ -400,6 +401,12 @@ carry no SPS/PPS (`SPS x0 PPS x0`), so the decoder has nothing to initialise fro
 SPS+PPS pairs in a 20 s run are a periodic parameter refresh every 45 frames, not IDR markers.
 
 All frames are distinct: 566 decoded frames, 566 unique luma hashes.
+
+Reproduce this with the tool itself — no external decoder needed:
+
+```
+python tools/sw_v2_client.py --analyze live_link0000.h264
+```
 
 #### 1.4.3 What the camera is looking at, measured without a vision model
 
@@ -951,9 +958,10 @@ not captured; the vbus subjects above are the supported path.
   * **Ack the stream or it stops.** The robot sends a 99-packet window and waits for a type-4
     ack carrying the last type-2 `seq_field` in channel slot 0. Ack rate is the throttle and
     the encoder rate-controls to it (1 ack/s → 1.0 Mbit/s, 10 ack/s → 2.0 Mbit/s, same 25 fps).
-  * **There is no IDR to wait for.** 720p Main@L4.1, 5 slices/frame, rolling intra refresh with
-    a 45-frame (1.8 s) cycle. Join mid-stream and decode immediately; errors clear in 1.8 s.
-    Do require SPS/PPS before decoding — the robot re-sends them every 45 frames.
+  * **There is no IDR to wait for.** 720p Main@L4.1, 3 slices/frame in steady state (5 during
+    each refresh), rolling intra refresh with a 45-frame (1.8 s) cycle. Join mid-stream and
+    decode immediately; errors clear in 1.8 s. Do require SPS/PPS before decoding — the robot
+    re-sends them every 45 frames.
   TCP 40921 is the *SDK* media door; it yields plain H.264 too, but recent firmware does not
   open it. The duss bus and the USB CDC gadget remain available as well.
 

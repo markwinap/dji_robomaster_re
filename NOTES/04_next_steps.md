@@ -170,12 +170,15 @@ Steps, now closed:
       media arm at all — it moves the whole session to link `0x71ec`, which the robot serves
       the same way; the earlier "the `--media` arm is ignored" reading was wrong. `0x71ec` in
       `hs.pcap` was the app's *second* link, not a media channel.
-* [x] **Decode and report.** 1280×720 yuv420p, 25 fps, H.264 **Main@L4.1**, 5 slices/frame of
-      720 MBs each. **No IDR frames at all**: the GOP is a 45-frame (1.80 s) *rolling intra
-      refresh* that walks one of the 5 slices to `slice_type=I` per frame. The 13 SPS+PPS pairs
-      per 20 s are a periodic parameter refresh every 45 frames, not IDR markers — which is why
-      the 99-packet runs decode to 0 frames (they carry no SPS/PPS). All 566 decoded frames are
-      distinct. Bitrate is rate-controlled by our ack rate, not fixed.
+* [x] **Decode and report.** 1280×720 yuv420p, 25 fps, H.264 **Main@L4.1**. Slice geometry is
+      *not* constant: steady state is 3 slices of 1 200 MBs (`first_mb_in_slice` 0/1200/2400),
+      and the 5 frames of each refresh carry 5 slices of 720 MBs (0/720/1440/2160/2880).
+      **No IDR frames at all**: the GOP is a 45-frame (1.80 s) *rolling intra refresh* that
+      walks one slice per frame to `slice_type=I`. The 13 SPS+PPS pairs per 20 s are a
+      periodic parameter refresh every 45 frames, not IDR markers — which is why the 99-packet
+      runs decode to 0 frames (they carry no SPS/PPS). All 566 decoded frames are distinct.
+      Bitrate is rate-controlled by our ack rate, not fixed. Reproduce with
+      `--analyze`, which needs no external decoder.
 * [x] **Flow control, the thing that actually gates a third-party receiver.** The robot sends a
       **99-packet window** and then stops; the type-4 ack's **channel slot 0** must carry the
       last received type-2 `seq_field` (which advances by exactly 8 per packet). Beyond-credit
