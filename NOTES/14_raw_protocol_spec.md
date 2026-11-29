@@ -59,8 +59,8 @@ decimal fields read as hex digits: host 906 → `@/duss/mb/0x906`, host 900 →
 
 | Port | Proto | Role | Status |
 |---|---|---|---|
-| **20020** | UDP | DUML command + telemetry channel (everything in §6–§8) | INFERENCE on hardware (DJI client constant + sim); VERIFIED on sim |
-| **30030** | UDP | connection proxy — answers `3f/d4` only | INFERENCE on hardware; VERIFIED on sim |
+| **20020** | UDP | DUML command + telemetry channel (everything in §6–§8) | **FALSIFIED on fw 00.06.0521** — closed on the real robot and **no `dji.json` route item exists** for it, so the server is never created (`16_route_table.md` §16.4). Still VERIFIED on sim, and still the port to use on any build that does serve it |
+| **30030** | UDP | connection proxy — answers `3f/d4` only | **FALSIFIED on fw 00.06.0521** — same reason as 20020. VERIFIED on sim |
 | 10100–10500 | UDP | the **client's** bound port, announced inside `3f/d4`; the client must bind it itself — the robot never picks it | VERIFIED (both implementations) |
 | 40927 | UDP broadcast | robot advertises its **SN as a plain string** (STA-mode discovery) | INFERENCE/VERIFIED-on-sim |
 | 45678 | UDP broadcast | encrypted `STAConnInfo` blob: header `u16 sof == 0x5a5b` big-endian + app id, then encrypted body | body format not cracked; blob structure VERIFIED-on-sim |
@@ -68,7 +68,10 @@ decimal fields read as hex digits: host 906 → `@/duss/mb/0x906`, host 900 →
 | **40921** | TCP (default) | H.264 video stream, direction R→C | INFERENCE on hardware; VERIFIED on sim |
 | **40922** | TCP | audio stream (48 kHz mono s16), R→C | INFERENCE; sim never opens it |
 | 21 | TCP | FTP — upload custom audio before `3f/b3` playback | VERIFIED (robot runs busybox `ftpd -w /ftp`) |
-| 20212 | TCP | seen listening on the real robot, **not** the SDK port — unresolved; do not assume the command channel is TCP | open question (`12` §8 item 8) |
+| 20212 | TCP | **Closed — never a robot port.** `connect()` sweep shows it closed, no `dji.json` route item mentions it, no binary contains the literal; the earlier `README.md` row was unfounded and has been removed | `16_route_table.md` §16.2, §16.4 |
+| **10607** | UDP | the **RoboMaster app's own** DUML door: `vtair_service.mb_route_table.vt_sdr_mdl.31/32`, `iwlan0`, `server: true`, `protocol: sw_v2_proto`, `priority: HIGHEST`, `status: 1`. Owned by `dji_sw_uav` and guarded by the SAAK-rooted session key ladder (`11` §7.1) — four plain `enc=0` frames get no reply | VERIFIED listening; not usable as a plaintext door |
+| **22350** | TCP | `system_service.mb_route_table.system.31` — `target: pc`, `protocol: tcp`, `server: true`, **`status: 0`**: the only network-facing plain-`v1` route, shipped **disabled** | VERIFIED declared + closed |
+| `/dev/ttyGS0` | USB CDC | `system_service.mb_route_table.system.28/29` — `target: pc`, `protocol: v1`, `@8000000`, **`status: 1`**: a plain-DUML pipe to the bus, needing only a USB host. The bridge-free path | VERIFIED declared + node present; untested on the wire |
 
 Robot addresses: **AP mode** `192.168.2.1` (robot is the AP), **RNDIS/USB**
 `192.168.42.2`, **STA** — discover via 40927/45678. A TCP variant of the command channel
@@ -596,6 +599,10 @@ not captured; the vbus subjects above are the supported path.
 See [`13_wire_driver_guide.md`](13_wire_driver_guide.md) §12 for the full claim-by-claim
 table. Summary: frame codec, all §6/§7 payload layouts, the uuid table, and the affine
 speed encodings are **VERIFIED** by dual-implementation cross-check or live capture.
-The network handshake *ordering*, port 20212's identity, TCP transport, hardware
-SDK-mode gating, crc16 enforcement, and hardware stream/telemetry behaviour are
-**INFERENCE or GUESS** — promote them with the §10 step-6 ladder on a real unit.
+The network handshake *ordering*, TCP transport, crc16 enforcement, and hardware
+stream/telemetry behaviour are **INFERENCE or GUESS** — promote them with the §10 step-6
+ladder on a real unit. What has since been **settled on hardware**: the network SDK ports
+20020/30030/20212 are **not served at all** on 00.06.0521 (no route item exists — §1.2,
+`16_route_table.md` §16.4), so on current firmware the only command transports are the
+on-device bus and the enabled USB-CDC channel; SDK/work mode **is** a prerequisite and the
+receiver byte is the FC dispatcher (`13` §2.1).

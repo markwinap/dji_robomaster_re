@@ -53,8 +53,15 @@ vendor, cache, blackbox, userdata`.  The `blackbox` partition is mounted twice
 * `/dev/ttyS3` @ **921600** - `dji_hdvt_uav`.  This is the **FC link**: every
   module behind the flight controller (chassis, gimbal, ESCs, shooter, armor,
   battery) is reached through it.
-* `/dev/ttyGS0` @ 9600 - `dji_sys`, the USB gadget serial port (the DUML
-  "external" port the controller/APP normally uses).
+* `/dev/ttyGS0` @ **8000000** - `dji_sys`, the USB gadget serial port (the DUML
+  "external" port the controller/APP normally uses).  Baud from
+  `system_service.mb_route_table.system.28/29.uart` in `dji.json` - an earlier
+  pass of this note had 9600, which was wrong.  Both route items are `status: 1`
+  (**enabled as shipped**) with `target: pc`, `protocol: v1` (plain DUML), so this
+  is a bridge-free entry point to the bus; see
+  [`16_route_table.md`](16_route_table.md) §16.5.  The gadget function list is
+  `rndis,mass_storage,bulk,acm` (ACM present) and `android0/state` is
+  `DISCONNECTED` until a USB host attaches, which is why nothing holds the node.
 
 `ttyS0` is the kernel console (`console=ttyS1,921600` in `bootargs` says ttyS1,
 `watchdog_thresh=3`), `ttyS2` is idle.

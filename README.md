@@ -212,14 +212,35 @@ credentials in `/data/misc/wifi/wpa_supplicant.conf`.
 | 8913 | TCP | dji_sw_uav | blackbox log stream |
 | 8916 | TCP | dji_blackbox | blackbox aggregator — **streams obfuscated log records immediately on connect** (first bytes are not `0x55` DUML SOF; payload contains shifted/obfuscated ASCII) |
 | 8911, 8914, 8915, 8919, 8925 | TCP | `dji_mb_ctrl`, `sdrs`, `sdrs_log`, global misc, `dji_perception` | declared in `dji.json` (`process.*.blackbox.output_port`) — not seen listening in the earlier scan (those processes had no log sink active at the time) |
-| 10607 | UDP | dji_sw_uav | — |
+| 10607 | UDP | dji_sw_uav | **the RoboMaster app's own DUML door** — `vtair_service.mb_route_table.vt_sdr_mdl.31/32`: `iwlan0`, `server: true`, `protocol: sw_v2_proto`, `priority: HIGHEST`, `flags: 1`, `status: 1`. Session-authenticated (SAAK key ladder), so it is not usable as a plaintext door |
+| 44514, 53268, 53331, 53986 | UDP | dji_camera | camera service sockets |
 | 53053, 36963, 47812, 48525 | UDP | (wpa/hostapd/sdrs) | wireless-link related |
-| 20212 | — | — | RoboMaster SDK TCP (not listening — SDK mode off; flag `/data/SDK_ENABLE` exists) |
 
 **Correction (verified):** ports 8905–8916 are NOT "internal RPC" and not plain DUML command
 channels — they are per-process **blackbox log output ports** (`process.<name>.blackbox.output_port`
 in `dji.json`, exact match), all bound `0.0.0.0` → log records readable by anything on the LAN.
 The internal DUML message bus is **abstract Unix DGRAM sockets** (`@/duss/mb/0x…`), not TCP.
+
+**Correction (verified):** the earlier `20212 — RoboMaster SDK TCP` row was unfounded. A
+`connect()` sweep shows 20212 **closed**, no `dji.json` route item mentions it, and no binary
+contains the literal. Removed.
+
+### Declared in `dji.json` but not listening (fw 00.06.0521, STA mode)
+
+| Port | Proto | Route item | Shipped `status` |
+|---|---|---|---|
+| 22350 | TCP | `system_service.mb_route_table.system.31` — `target: pc`, `protocol: tcp`, `server: true` | **0 (disabled)** |
+| 20002 | TCP | `download_service.mb_route_table.download.1.wl` — fixed peer `192.168.1.3` | 1, never bound |
+| 9001 | UDP | `camera_service.mb_route_table.camera_sdr.2.wl` — `protocol: dmp` | 1, never bound (SDR radio absent) |
+| 20000, 20001 | TCP | `*.mb_route_table.*.ip` on `usb0` → `192.168.1.3` (DJI Assistant 2 / RNDIS) | 0 (disabled) |
+| **20020, 30030** | UDP | **no route item exists at all** — the network SDK server is absent from this build's config, not merely unstarted | — |
+
+The last row is the reason an on-device bus bridge is required: `dji_hdvt_uav`'s
+`rm_sdk_proxy.cpp` creates the SDK channel by looking up an existing route item by
+`(protocol, port)`, and there is nothing to find.  Full analysis, including the
+enabled `/dev/ttyGS0 @ 8000000` USB-CDC DUML channel (`target: pc`, plain `v1`) that
+*is* a bridge-free entry point, in [`NOTES/16_route_table.md`](NOTES/16_route_table.md).
+Re-run the sweep with `tools/probe_robot_surface.py <robot-ip>`.
 
 ## DJI software stack
 
@@ -287,7 +308,7 @@ xw607_2401..2406  v00.05.12.00 20190918 hw02   (×6 — shooter/trigger/servo se
 | `/data/rm_user_setting.json` | user settings, `func_enable` scene flags, paired RC type `57920`, version 152141 |
 | `/data/rm_game_para_setting.json` | game params (HP 800, damage, heat, bullet caps, speeds) |
 | `/data/wl_link.cfg` | wl-link type: `WIFI` |
-| `/data/SDK_ENABLE` | SDK-mode enable flag (empty marker) |
+| `/data/SDK_ENABLE` | 0-byte marker. **Correction:** it is **inert** — `SDK_ENABLE` appears as a string in no binary or config in the firmware dumps, so nothing reads it. The earlier "SDK-mode enable flag" label was unfounded (`NOTES/16_route_table.md` §16.4) |
 | `/data/vision/` | `appcfg.dat`, `cali/`, `cnn_model`, `cnn_model_version` (`cnn_model_version013`), `marker_scale.txt`, `model/`, `version` |
 | `/data/dji/` | `amt/`, `cfg/`, `log/` (incl. `upgrade00.log` DUSS&63), `nvram/` (`nvram_sysconfig_{ba,da,ma}.bin`), `xw607.cfg.sig` |
 | `/data/cs_user_settings/` | audio: `audio.ini`, `rm_audio_setting.json`, many `interconn_permanent-*.wav` |
@@ -419,8 +440,13 @@ Behavioral findings:
   channel (`dji.json` route channels: `local`, `uart`, `wl` (dmp_v2 / sw_v2_proto /
   udt / tcp), `ip`, `usb`, `spi`; route tables per service in `/system/etc/dji.json`,
   pulled to `tools/dji.json`).
-- Actuation (e.g. `WHEEL_SPEED_SET 0x20`) additionally requires SDK mode
-  (`RM_SDK_MODE_SET 0x3f/0xD1`) — not exercised.
+- Actuation additionally requires **SDK work mode**, and the **receiver byte is the FC-side
+  dispatcher** — both now VERIFIED on hardware (fw 00.06.0521, 2026-11-28): `3f/19` payload
+  `u8 1` to receiver **306** first, then chassis cmds to 306, gimbal to **400**, gun to
+  **2300**; with receiver 900 the same frames get a 1-byte ack `0xe0`
+  (`DUSS_MB_RET_INVALID_CMD`) and nothing moves. Full loop (telemetry 10 Hz, mecanum drive,
+  gimbal goto/velocity, LEDs) proven through the UDP↔bus bridge — see
+  [`NOTES/13_wire_driver_guide.md`](NOTES/13_wire_driver_guide.md) §2.1.
 - Telemetry uses the virtual-bus pub/sub (`VBUS_ADD_NODE`/`VBUS_ADD_MSG`, uuid lists,
   freq 1/5/10 Hz) — see `rm_module.py`.
 - The mobile app/Studio reaches the robot through the wireless link (hdvt), not the
@@ -431,7 +457,9 @@ byte-level how-to for driving the robot over either transport — endpoints, han
 payload layouts, telemetry subscribe, and the traps in a hand-rolled driver — is
 [`NOTES/13_wire_driver_guide.md`](NOTES/13_wire_driver_guide.md). Its frames are produced by
 `tools/rm_move.py` and checked against DJI's own packers by `tools/check_rm_payloads.py`;
-the network handshake itself is still **INFERENCE** (never observed on the wire). To build
+the network handshake itself is still **INFERENCE** (never observed on the wire — and the
+network SDK ports are not served at all on current firmware, see
+[`NOTES/16_route_table.md`](NOTES/16_route_table.md)). To build
 an SDK in **another language or platform**, start from
 [`NOTES/14_raw_protocol_spec.md`](NOTES/14_raw_protocol_spec.md) — the same protocol as a
 language-neutral contract: ports, frame codec, per-opcode request/response payload structs,
@@ -446,6 +474,7 @@ telemetry data contracts and a porting checklist, with no Python class names.
 | `tools/duml_probe.py` | raw-socket client: bind `@/duss/mb/0x906`, send GET_TANK_WORK_MODE to `0x900`, print ACK |
 | `tools/duml_sdk_test.py` | imports the real SDK `event_client` and proves byte-identical packing + `send_sync` results |
 | `tools/rm_move.py` | **raw-socket driver for both transports**: `--robot IP` (UDP 30030 handshake → 20020 commands) or `--unix` (on-device mb); subcommands `handshake`/`frames`/`enable`/`disable`/`info`/`move`/`wheels`/`pos`/`gimbal`/`recenter`/`led`/`fire`/`subscribe`/`watch`/`drive`/`stop` (`subscribe` sends one `0x48/0x03` per subject with its own `msg_id`; `watch` decodes `0x48/0x08` pushes by `msg_id` with all 15 subject decoders, and the plain `0x3f/0x2a`/`0x3f/0xb1` action pushes), plus `--dry-run` that prints frames without sending |
+| `tools/probe_robot_surface.py` | **read-only network-surface probe** (host side, py3): `tcp` connect sweep, `udp` probe that sends **real DUML frames** (`00/4f`, `00/01`, `3f/47`, `3f/d4`) at a port and decodes any reply, `bcast` listener on 40927/45678. `./probe_robot_surface.py 192.168.1.172 udp --port 10607 --cmd 00/4f` re-tests the app's door; frame builders byte-checked against the live `3f/47` reference (`NOTES/16_route_table.md` §16.8) |
 | `tools/check_note_frames.py` | frame-citation check for `NOTES/13`: every hex frame quoted there must come from `rm_move.py frames` or the two live captures in this file — 15 quoted, 0 problems |
 | `tools/check_rm_payloads.py` | conformance test: compares every `rm_move.py` payload builder against the DJI SDK's own `pack_req()`, and every receive-only path — the two action pushes and all 15 vbus subject payloads — against its `unpack_resp()` and `decode()` — 45 checks, 0 failures against `dji-sdk/RoboMaster-SDK` master (`--sdk <path>/src`) |
 | `tools/sec/dji_mb_ctrl` | **DJI's own DUML sender** (on-device): route table + sync request/reply |

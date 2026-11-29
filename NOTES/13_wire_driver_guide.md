@@ -34,9 +34,10 @@ one side implements is **INFERENCE**.
 **The network handshake has never been observed on the wire in this session.** The only
 DUML traffic captured live is on-device over the message bus (`README.md`
 §"Live-verified exchanges"). So §4 is INFERENCE about ordering and semantics even though
-each individual frame is VERIFIED at byte level. `README.md` line 217 lists TCP 20212 as
-"RoboMaster SDK TCP (not listening — SDK mode off)", and `12_sdk_api_map.md` §8 item 8
-still has the **20020 vs 20212** question open.
+each individual frame is VERIFIED at byte level. `README.md` formerly listed TCP 20212 as
+"RoboMaster SDK TCP (not listening)"; that row has been **removed** — a `connect()` sweep
+shows 20212 closed. The **20020 vs 20212** question is closed: neither port is served, and
+`16_route_table.md` §16.4 shows why (no route item for either exists in `dji.json`).
 
 ---
 
@@ -89,7 +90,12 @@ Full control + telemetry loop proven through a UDP↔bus bridge
 > sweep finds no owner for 20020/30030; TCP 40921/40922 never appear (40921 is
 > INFERENCE-only in this repo's own notes). Enabling SDK mode over the bus (`3f/d1=1`,
 > ack `00`) opens nothing. The table below describes gen-B/sim expectations, not this
-> firmware; LAN access requires the on-device bridge of §2.1.
+> firmware; LAN access requires the on-device bridge of §2.1. The root cause is a config
+> table, not a switch: `dji.json` has **no route item** for 20020/30030, so
+> `rm_sdk_proxy`'s `find route item (prot: %d, port: %d)` can never succeed
+> ([`16_route_table.md`](16_route_table.md) §16.4). The bridge-free alternatives are §2.3
+> (USB CDC) and, for read-only telemetry, the blackbox log ports (`README.md` port table,
+> `16_route_table.md` §16.2 — TCP 8916 streams records on connect with no auth).
 
 ```python
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -105,7 +111,7 @@ s.sendto(frame, ('192.168.2.1', 20020))
 | 40927 | robot SN broadcast (STA discovery) | gen-B `config.py:152`, `conn.py:84`; sim `src/discovery.cpp:25` |
 | 45678 | encrypted `STAConnInfo` broadcast | sim `src/discovery.cpp:26`; gen-B `conn.py:98`/`:448` re-bind `ROBOT_BROADCAST_PORT` to it, `wait_for_connection` at `conn.py:446` |
 | 40921 / 40922 | H.264 video / audio | gen-B `config.py:142-146` (`ep_conf`, both `tcp`); sim `src/streamer.cpp` |
-| 20212 | `README.md` records it as "RoboMaster SDK TCP (**not listening** — SDK mode off)" but with no provenance, and it is in no scan-verified listening row; neither gen-B nor the sim uses it — **unresolved**, re-derive from the device before trusting it | `README.md:217`, `12_sdk_api_map.md` §8 item 8 |
+| 20212 | **Closed — not a robot port at all.** `connect()` sweep (fw 00.06.0521, STA) shows it **closed**; no `dji.json` route item mentions it; no binary contains the literal. The earlier `README.md` row was unfounded and has been removed | `16_route_table.md` §16.2, §16.4 |
 
 Robot addresses: **AP mode** `192.168.2.1` (`config.py:157` `ROBOT_DEFAULT_WIFI_ADDR`),
 **RNDIS/USB** `192.168.42.2` (`config.py:156` `ROBOT_DEFAULT_RNDIS_ADDR`), **STA** —
@@ -118,7 +124,24 @@ discovered on the LAN (`scan_robot_ip`, `conn.py:65-110`).
 attach to the sim — a client that works against the sim has never exercised the TCP branch
 of gen-B's `BaseConnection.create()` (`conn.py:153-168`).
 
-### 2.3 Addressing
+### 2.3 USB gadget serial `/dev/ttyGS0` — bridge-free, plain DUML, enabled as shipped
+
+`system_service.mb_route_table.system.28/29` (`dji_sys`'s table): `target: pc`,
+`channel: uart`, `protocol: v1` (**unencrypted DUML framing**), `interface:
+/dev/ttyGS0`, `baudrate: 8000000`, **`status: 1`**. The node exists
+(`crw------- root root 245, 0`), the gadget function list is
+`rndis,mass_storage,bulk,acm` (ACM present), and `android0/state` is `DISCONNECTED`
+with no process holding the fd — the gadget serial can only be opened once a USB
+**host** attaches, which is why it looks unused.
+
+So a USB host (a laptop, or an ESP32-**S3** in host mode) plugged into the S1's USB
+port gets the same bus the bridge uses, with no robot-side software, no session
+crypto and no auth. Frames are the §3 codec verbatim; the §2.1 receiver rules apply.
+Handshake to validate first: `3f/d4` → `48/01` → `3f/d5` → `3f/d1`.
+Full evidence in [`16_route_table.md`](16_route_table.md) §16.5. **Untested on the
+wire** — the only bridge-free path that is config-confirmed rather than proven.
+
+### 2.4 Addressing
 
 The wire carries a **packid** byte, not the host id: `packid(h) = (h//100 & 0x1f) | (h%100 << 5)`.
 Our client uses host **906** → `0xc9`; the target is **900** → `0x09`. Only `x00–x07`
@@ -847,9 +870,9 @@ stale frame cannot survive an edit.
 | sim does not verify crc16 | **VERIFIED** | `rmsim/src/protocol.cpp:133-161` |
 | reply `attri` differs: firmware `0xc0`, sim `0x80` | **VERIFIED** (one live frame) | `README.md` capture vs sim `include/protocol.hpp:26-33` |
 | **the network handshake sequence end-to-end** | **INFERENCE** | gen-B source only; never observed on the wire |
-| port 20020 is the real robot's command port | **INFERENCE** | gen-B constant + sim; 20212 seen listening on hardware and unexplained (`12_sdk_api_map.md` §8 item 8) |
+| port 20020 is the real robot's command port | **FALSIFIED on 00.06.0521** | live sweep: 20020/30030 closed, and `dji.json` has **no route item** for either, so `rm_sdk_proxy`'s `find route item (prot, port)` can never succeed (`16_route_table.md` §16.4). 20212 is closed too |
 | TCP transport path | **INFERENCE** | gen-B only; the sim cannot serve it |
-| real firmware rejects actuation without SDK mode | **INFERENCE** | `README.md` open item; never exercised on hardware |
+| actuation needs SDK/work mode set first | **VERIFIED on hardware** | `3f/19` work-mode call is a prerequisite on the bus path, and the **receiver byte is the FC dispatcher** (chassis `0x21`→306, gimbal `0xb0`→400, gun `0x51`→2300); wrong receiver → ack `e0` `INVALID_CMD` (§2.1, §16.5) |
 | real firmware checks crc16 | **GUESS** | nothing observed either way |
 | video/audio endpoint behaviour on hardware | **INFERENCE** | gen-B only |
 | which subjects real firmware publishes, at what rate, with which units | **INFERENCE** | gen-B constants and sim defaults only; the sim's dummy and uninitialised fields say nothing about hardware |

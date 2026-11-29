@@ -287,13 +287,41 @@ param store, we can satisfy it from the OTP dump instead of guessing.
 
 ---
 
-## 7. Git wrap-up (explicit user request, do at the end)
+## 7. Git wrap-up — done
 
-```sh
-git config --global user.name  "markwinap"
-git config --global user.email "markwinap@gmail.com"
-```
+`user.name markwinap` / `user.email markwinap@gmail.com` are set globally and the
+repo is pushed to `github.com/markwinap/dji_robomaster_re` (`main`).
 
-Then reset history to a single fresh commit (orphan branch or
-`git reset --soft` root squash) and force-push. Current state: local commit
-`6e1dd57`, **not pushed**, so a clean squash is safe.
+---
+
+## 8. Control-path priorities (post route-table analysis)
+
+The crypto critical path (§0.5–§5) is separate from the *control* path.  Since
+[`16_route_table.md`](16_route_table.md) closed the "why a bridge" question, the
+remaining control-path work, in value order:
+
+* [ ] **USB CDC probe on `/dev/ttyGS0`** — the only *stock* bridge-free DUML entry
+      point (`system_service.mb_route_table.system.28/29`, `status: 1`,
+      `protocol: v1`, `@8000000`).  Needs a USB **host**: laptop first (trivial),
+      then ESP32-**S3**.  Sequence to validate: `3f/d4` → `48/01` → `3f/d5` →
+      `3f/d1`, then normal bus commands.  Nothing holds the node until a host
+      attaches, so this is safe and fully reversible.
+* [ ] **Re-test UDP 10607 with plain `enc=0` frames** — `tools/probe_robot_surface.py
+      <ip> udp --port 10607 --cmd 00/4f` gets no reply today.  One cheap extra
+      experiment: run it *while* the DJI app holds a session, to see whether the
+      router accepts unencrypted frames on an established route.
+* [ ] **Blackbox ports as a bridge-free telemetry source** — TCP 8916
+      (`dji_blackbox`) streams records on connect with no auth.  Worth a parser:
+      it would give telemetry with *zero* robot-side software, leaving the bridge
+      only for commands.
+* [ ] **`dji_mb_ctrl` batch format** — `-b <file>` is accepted and silent.  If the
+      format cracks, the bridge loses its Python dependency (the robot has no
+      stock Python).  Also try driving `-i` through a pty rather than a pipe —
+      **never** feed it a closed stdin: it spins at EOF and took the robot to
+      load 6.7.
+* [ ] **Not a portal option, but worth one recorded experiment:** the
+      `DJI_JSON` env override + a `/data` copy of `dji.json` with
+      `system.31.status = 1` (TCP 22350, `target: pc`, plain `v1`).  That would
+      give a network DUML door with no third-party daemon on the robot — at the
+      cost of no longer being stock.  Note that `dji_mb_ctrl -J <patched table>`
+      does **not** do this (verified: no socket opens).

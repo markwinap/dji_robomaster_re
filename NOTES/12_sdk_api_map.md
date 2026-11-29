@@ -864,11 +864,14 @@ Behaviour worth remembering when using the sim as a test bed:
    `src/robomaster/version.py` still reports `0.1.1.68`. Tell the generations apart by the
    presence of `dds.py` / `protocol.py` (gen-B) versus `rm_module.py` / `rm_ctrl.py`
    (gen-A).
-8. **Port 20020 vs 20212 needs re-checking.** `README.md` (Listening ports) records
-   **20212** as "RoboMaster SDK TCP (not listening — SDK mode off)", with no provenance
-   recorded. Both gen-B (`ROBOT_DEVICE_PORT`) and the sim use **20020**. Before driving the
-   real robot over TCP, re-derive the port from the device (`/proc/net/tcp` inode → fd
-   scan, as in `README.md`) rather than trusting either number.
+8. **Port 20020 vs 20212 — closed.** `README.md` used to record **20212** as "RoboMaster
+   SDK TCP (not listening)" with no provenance; a `connect()` sweep on fw 00.06.0521 shows
+   20212 **closed** and the row has been removed. More importantly **20020 and 30030 are
+   also closed**, because `dji.json` contains no route item for either — the network SDK
+   server is absent from this build's config, not merely unstarted
+   (`16_route_table.md` §16.3–16.4). Both gen-B (`ROBOT_DEVICE_PORT`) and the sim use
+   20020, so a stock-firmware client must join the on-device bus instead
+   (`13_wire_driver_guide.md` §2.1).
 9. **`Servo.set_servo_angle_task_stop` sends the wrong cmdset.** It assigns
    `cmd_id = DUSS_MB_CMD_RM_SERVO_ANGLE_TASK_SET` but never assigns `cmd_set`, so the
    class default `0x33` (`DUSS_MB_CMDSET_ROBOTIC_ARM`, set in `Servo.__init__`
