@@ -192,6 +192,29 @@ MANAGE_TAIL = bytes.fromhex("64006400c005140000640064006400c00514000064001400640
 T_MANAGE = 0x00
 T_MANAGE_ALT = 0x80
 
+# The app's manage request for the *media* link (0x71ec) is byte-identical to the
+# control one apart from link_id and the random seq_field — same QoS tail.  Verified
+# by --selftest against the capture.
+
+# Type-2 stream bodies end with a plaintext NAL delimiter, not video data:
+# mb_parse_message_nal @ 0x2dd14 matches 00 00 00 01 + NAL 0x09 and reports it as
+# 6 bytes long.  The payload before it is encrypted (NOTES/14 1.4).
+AUD_DELIM = bytes.fromhex("000000010910")
+STREAM_HDR_LEN = 12
+
+
+def parse_stream_body(body: bytes):
+    """Split a type-2 stream body into sub-header, payload and trailing delimiter.
+
+    Layout: u16 prev | u16 cur | u32 0 | u16 ctr | u16 flag | payload | AUD_DELIM.
+    Returns None when the body does not carry the delimiter.
+    """
+    if len(body) < STREAM_HDR_LEN + len(AUD_DELIM) or not body.endswith(AUD_DELIM):
+        return None
+    prev, cur, zero, ctr, flag = struct.unpack_from("<HHIHH", body, 0)
+    return {"prev": prev, "cur": cur, "zero": zero, "ctr": ctr, "flag": flag,
+            "payload": body[STREAM_HDR_LEN:len(body) - len(AUD_DELIM)]}
+
 
 def build_manage(link_id: int, seqf: int, tail: bytes = MANAGE_TAIL,
                  ptype: int = T_MANAGE) -> bytes:
@@ -285,7 +308,8 @@ def selftest(pcap: str) -> int:
 
     pkts = rdpcap(pcap)
     st = {"udp": 0, "sw": 0, "frag": 0, "bad_xor": 0, "bad_len": 0,
-          "frames": 0, "crc_ok": 0, "crc_bad": 0}
+          "frames": 0, "crc_ok": 0, "crc_bad": 0,
+          "stream_ok": 0, "stream_bad": 0, "media_manage": 0}
     types = {}
     shapes = {}
     rt_ok = rt_bad = ct_ok = ct_bad = 0
@@ -308,6 +332,16 @@ def selftest(pcap: str) -> int:
             continue
         st["sw"] += 1
         types[w["type"]] = types.get(w["type"], 0) + 1
+
+        # media-link framing (NOTES/14 1.4)
+        if w["type"] == T_R2P_STREAM:
+            if parse_stream_body(w["body"]):
+                st["stream_ok"] += 1
+            else:
+                st["stream_bad"] += 1
+        if not (w["type"] & 0x7f) and w["link_id"] == LINK_ID_MEDIA \
+                and raw[10:] == MANAGE_TAIL:
+            st["media_manage"] += 1
 
         # byte-for-byte re-encode check, P->R only (we control that direction)
         if u.dport == 10607 and w["type"] == T_P2R_RELIABLE:
@@ -349,6 +383,10 @@ def selftest(pcap: str) -> int:
           f"   bad: {st['crc_bad']}")
     print(f"P->R type-5 byte-exact re-encode: {rt_ok} ok, {rt_bad} bad")
     print(f"P->R type-4 byte-exact re-encode: {ct_ok} ok, {ct_bad} bad")
+    print(f"type-2 stream bodies with the AUD delimiter: {st['stream_ok']} ok, "
+          f"{st['stream_bad']} without")
+    print(f"media-link manage requests (link 0x71ec, same QoS tail): "
+          f"{st['media_manage']}")
     print("\npacket types:")
     for t, n in sorted(types.items()):
         print(f"  type {t} {PKT_TYPES.get(t, '?'):<20s} x{n}")
@@ -357,7 +395,7 @@ def selftest(pcap: str) -> int:
         print(f"  {HOST_IDS.get(src, hex(src)):>14s} -> {HOST_IDS.get(dst, hex(dst)):<14s}"
               f"  set=0x{cs:02x} id=0x{cid:02x}  x{n}")
     good = (st["crc_ok"] and not st["crc_bad"] and not st["bad_xor"]
-            and not rt_bad and not ct_bad)
+            and not rt_bad and not ct_bad and st["stream_ok"])
     return 0 if good else 1
 
 
@@ -381,6 +419,11 @@ class Client:
         self.ctr = ctr if ctr is not None else random.randrange(1, 0x400)
         self.frames_sent = 0
         self.manage_seqf = seq_field(random.randrange(1, 0x2000))
+        # media link (0x71ec) keeps its own window, independent of the control link
+        self.media_seq13 = random.randrange(1, 0x2000)
+        self.media_seqf = seq_field(self.media_seq13)
+        self.media_prev = self.media_seqf
+        self.media_ctr = (self.media_seq13 >> 3) & 0xFFFF
         # robot's per-channel {tx,rx} counters, echoed back in our acks
         self.robot_channels = [(0, 0, 0), (0, 0, 0), (0, 0, 0)]
 
@@ -402,13 +445,17 @@ class Client:
 
     def send(self, cmd_set: int, cmd_id: int, payload: bytes = b"",
              dst: int = 0x09, src: int = 0x02, frame_seq: int | None = None,
-             reliable: bool = False, flags: int = 0x20) -> bytes:
+             reliable: bool = False, flags: int = 0x20,
+             link_id: int | None = None) -> bytes:
         """Carry a DUML request to the robot.
 
         The app puts ordinary requests in **type-4** packets: header seq_field 0,
         the three channel slots echoing the counters it last saw, then the frame.
         Type 5 is rarer (62 of 26 336 packets) and carries the buffer-name traffic.
+        `link_id` overrides the session link — the app arms media on 0x71ec while
+        its control traffic stays on 0x441d, over one socket.
         """
+        lid = self.link_id if link_id is None else link_id
         frame = build_frame(cmd_set, cmd_id, payload, src=src, dst=dst,
                             seq=self.frames_sent if frame_seq is None else frame_seq,
                             flags=flags)
@@ -416,15 +463,43 @@ class Client:
         if reliable:
             seqf = seq_field(self.seq13)
             pkt = build_reliable(seqf, self.prev_seqf, self.ctr, frame,
-                                 link_id=self.link_id)
+                                 link_id=lid)
             self.prev_seqf = seqf
             self.seq13 = (self.seq13 + 1) & 0x1FFF
             self.ctr = (self.ctr + 1) & 0xFFFF
         else:
-            pkt = build_control(0, self.robot_channels, frame,
-                                link_id=self.link_id)
+            pkt = build_control(0, self.robot_channels, frame, link_id=lid)
         self.sock.sendto(pkt, (self.host, self.port))
         return pkt
+
+    def media_arm(self) -> list:
+        """Replay the app's media-session arm, on the same socket.
+
+        The app opens a second sw_v2 link (0x71ec) with its own manage request — same
+        QoS tail as the control link, only link_id and the random seq_field differ —
+        then sends two 0x40-cmdset frames to the media host 0x28 on type-5, on that
+        link's own counter sequence.  The robot answers each as cmd_set|0x80 on
+        type-3, and c0/00 returns the camera model string.  The type-2 payload that
+        follows is encrypted (NOTES/14 1.4).
+        """
+        self.media_seq13 = random.randrange(1, 0x2000)
+        self.media_seqf = seq_field(self.media_seq13)
+        self.media_prev = self.media_seqf
+        self.media_ctr = (self.media_seq13 >> 3) & 0xFFFF
+        out = [build_manage(LINK_ID_MEDIA, self.media_seqf, MANAGE_TAIL, T_MANAGE)]
+        self.sock.sendto(out[-1], (self.host, self.port))
+        for cmd_id, pay in ((0x00, b"\x01"), (0x3f, b"\xfe\x00")):
+            frame = build_frame(0x40, cmd_id, pay, src=0x02, dst=0x28,
+                                seq=self.frames_sent, flags=0x20)
+            self.frames_sent += 1
+            seqf = seq_field(self.media_seq13)
+            out.append(build_reliable(seqf, self.media_prev, self.media_ctr,
+                                      frame, link_id=LINK_ID_MEDIA))
+            self.media_prev = seqf
+            self.media_seq13 = (self.media_seq13 + 1) & 0x1FFF
+            self.media_ctr = (self.media_ctr + 1) & 0xFFFF
+            self.sock.sendto(out[-1], (self.host, self.port))
+        return out
 
     def keepalive(self) -> bytes:
         """Type-4 ack/control packet, echoing the robot's own channel counters."""
@@ -450,6 +525,15 @@ class Client:
                                    for i in range(n)]
         if w["type"] == T_R2P_STREAM and not show_all:
             return  # the robot floods 1472 B media packets; skip by default
+        if w["type"] == T_R2P_STREAM:
+            s = parse_stream_body(w["body"])
+            if s:
+                print(f"{addr[0]:<15s} len={w['total']:4d} type=2   stream"
+                      f"{' (media)' if w['link_id'] == LINK_ID_MEDIA else '':14s}"
+                      f" link=0x{w['link_id']:04x} prev={s['prev']:<6d} cur={s['cur']:<6d}"
+                      f" ctr={s['ctr']:<6d} flag={s['flag']:<5d}"
+                      f" payload={len(s['payload'])}B (encrypted)")
+            return
         print(f"{addr[0]:<15s} len={w['total']:4d} type={w['type']:<3d} "
               f"{PKT_TYPES.get(w['type'], 'manage' if not (w['type'] & 0x7f) else '?'):<20s}"
               f" link=0x{w['link_id']:04x} seq={w['seq']:<5d} "
@@ -505,6 +589,9 @@ def main() -> int:
     ap.add_argument("--manage", action="store_true",
                     help="send the manage request first: this is what makes the robot "
                          "allocate session state for our ip:port")
+    ap.add_argument("--media", action="store_true",
+                    help="arm the media link (manage on 0x71ec + 40/00 + 40/3f to 0x28); "
+                         "the type-2 payload that follows is encrypted")
     ap.add_argument("--keepalive", type=float, default=0.0, metavar="SEC",
                     help="during --listen, send a type-4 ack every SEC seconds")
     ap.add_argument("--poll", action="store_true",
@@ -533,6 +620,10 @@ def main() -> int:
                 break
             print(f"  rx {len(raw)}B {raw.hex()}")
             c._show(raw, addr, a.show_all)
+    if a.media:
+        for pkt in c.media_arm():
+            print(f"tx {len(pkt)}B media-arm  {pkt.hex()}")
+        a.show_all = True
     poll = None
     if a.send:
         cs, cid = (int(x, 16) for x in a.send.lower().split("."))

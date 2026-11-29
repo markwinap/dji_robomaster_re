@@ -158,6 +158,14 @@ the ECB finding; see [`05_dead_ends.md`](05_dead_ends.md) §1.
 
 ## 6. Loose ends / unverified oddities
 
+* **The media cipher on UDP 10607 is unbroken and is now the top open item for any
+  WiFi camera work.** The app's media link (`0x71ec`) and its bulk `00/3f` channel both
+  carry uniform-random payloads; FFmpeg parses 0 NAL units out of every candidate framing,
+  and 232 decryption attempts against every offline-derivable key fail. None of
+  `dji_hdvt_uav`, `libduml_frwk.so` or `dji_sw_uav` imports AES, so the cipher lives in a
+  module we have not decompiled. Full evidence and the reproducible arm sequence:
+  [`14_raw_protocol_spec.md`](14_raw_protocol_spec.md) §1.4, `tools/sw_v2_client.py
+  --media`. Key-free media still comes from the duss bus and the USB CDC gadget.
 * An earlier `adb shell find` printed `/usr/local/lib/python3.6/dist-packages/...`
   paths that exist on **neither** machine. Treat as an unverified artifact, not
   a finding.
