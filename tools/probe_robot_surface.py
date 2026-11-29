@@ -79,9 +79,16 @@ def p_product_version(file_type=4):
 
 
 def p_sdk_conn(client_ip="0.0.0.0", port=10100, connection=1, protocol=0):
-    """3f/d4 SET_SDK_CONNECTION: ip4, u16 port, u8 connection, u8 protocol."""
-    return (socket.inet_aton(client_ip) + struct.pack("<HBB", port, connection, protocol)
-            + b"\x00" * 4)
+    """3f/d4 SET_SDK_CONNECTION: u8 control, u8 host, u8 connection, u8 protocol,
+    u8[4] ip, u16 port  (NOTES/13 §Step 1, gen-B `conn.py:285-328`).
+
+    **Correction:** an earlier pass of this tool put the ip/port first, which is
+    not the layout either client implementation sends.  Byte-checked against
+    `tools/rm_move.py frames` now: connection 0 / port 10100 must give
+    `55170438c9091127403fd4000000000000000074270577`.
+    """
+    return (b"\x00\x00" + bytes([connection & 0xFF, protocol & 0xFF])
+            + socket.inet_aton(client_ip) + struct.pack("<H", port))
 
 
 # cmd_set, cmd_id, payload, why
