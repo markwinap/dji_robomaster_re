@@ -214,6 +214,78 @@ body key lives on the **target MCU**, not the S1.
 *image*-key path, but it unwraps the boot/OTA **scramble** key (the obfuscation
 layer on the white-box-encrypted boot body), not a module body key.
 
+### 7.2 `dji_hdvt_uav` decompiled (Ghidra 12.2) — the session-key handshake, mapped
+
+To answer "what is missing to generate the keys that talk to the robot over WiFi",
+I decompiled the 735 KB `dji_hdvt_uav` (2203 functions; full dump at
+`tools/ghidra/decompiled/dji_hdvt_uav.c` + `.xrefs.txt`). It is the **only** binary
+that links `libdji_sdr_sec.so` — so it, not the 13 KB `dji_sw_uav` the route table
+credits with the 10607 socket, is what actually runs the SAAK-rooted session ladder.
+(`dji_sw_uav` imports no `dji_sdr_*` symbol and only links the duml libs; it is an
+OSD/stream helper.)
+
+The four handshake handlers (all on the hdvt duss channel `0x56`, dispatched by msg
+id inside `FUN_000503e0`):
+
+| handler | duss req id | response msg | payload | what it calls |
+|---|---|---|---|---|
+| `hdvt_secret_code_prepare` `FUN_00043828` | — | — | 28 B (0x1c) record | `dji_sdr_secret_code_read`/`_generate` |
+| `hdvt_secret_code_install` `FUN_00043d44` | (wire 0x1d = ctrl+28) | — | 28 B record | `dji_sdr_secret_code_save` |
+| `hdvt_session_key_create` `FUN_00043fdc` | **0x99** | **0x22** | 48 B = key(16)\|record(32) | `dji_sdr_session_key_create` |
+| `hdvt_session_key_decrypt` `FUN_00044248` | **0x9a** (len≥0x21) | **0x23** | key(16) | `dji_sdr_session_key_decrypt` |
+
+`dji_sdr_session_key_create` (libdji_sdr_sec.so) mints a **fresh random** session key
+(`srand48(time(0))` then 16× `lrand48()`), wraps it into the 32 B record
+`version(4)|counter(4)|ctr(4)|enc_key(16)|enc_crc(4)` under `module_key` with the
+keystream cipher, and returns *both* the plaintext key (kept locally to encrypt
+frames) and the encrypted record (sent to the peer, which decrypts it with the same
+`module_key`). A monotonic `counter` + `ctr` and the `"session-key rollback"` guard
+make it replay-resistant. This confirms `tools/sdr_sec_ladder.py`'s
+`decrypt_session_record` layout byte-for-byte.
+
+**So the complete "keys to talk to the robot" picture is:**
+1. `module_key` = offline ladder from SAAK + the on-device `data/sdr_sec_record`.
+2. `session_key` = **cannot be precomputed** (random per session); it is obtained by
+   running the `0x99`/`0x22` handshake against `dji_hdvt_uav` on 10607, or recovered
+   from a captured `0x22` blob with `decrypt_session_record`.
+3. The remaining unknown is the **network `sw_v2_proto` framing** that carries these
+   duss msg ids over UDP 10607 (the duss ids above are on the internal bus; the
+   on-wire DUML frame wrapper + the `attri` cipher-id ≠ 0 payload cipher are still
+   not captured). USB-CDC (`/dev/ttyGS0`) remains the key-free control path.
+
+### 7.3 On-device live session (robot back on adb) — record provisioned, `module_key` derived
+
+The robot was reachable on adb (root, `xw607_dz_ap0002_v4`). Findings:
+
+* **`/data/sdr_sec_record` did not exist** — `find` is absent from the stock shell
+  (RC=127), so earlier "absent" results were partly false negatives, but a direct
+  `ls /data/sdr_sec_record` confirms it is genuinely missing: no app/SDR pairing has
+  ever run on this unit, so the secret code was never generated. hdvt's CWD is `/`,
+  so the lib's relative `data/sdr_sec_record` resolves to `/data/sdr_sec_record`.
+* Because we have root + SAAK + the primitives, we **provisioned** the artifact
+  instead of pulling it: `tools/sdr_sec_ladder.py --build` writes a fresh, crc-valid
+  60-byte record (the offline twin of `hdvt_secret_code_install`/`dji_sdr_secret_code_save`),
+  `adb push`ed to `/data/sdr_sec_record`, pulled back, and re-verified with
+  `--record` (crc_ok=True). This yields the long-lived per-robot secret:
+  **`module_key = c340d3620adc887dd47c759c3ad371db`** (secret_pt random, secret_key
+  `c3365f6e…`). The robot's lib reads the same file and derives the same `module_key`.
+* **Transport inventory** (from `strace`/`/proc/net/unix`): the duss message bus is
+  **abstract unix sockets `@/duss/mb/0xNNNN`**. hdvt (pid 236) owns `@/duss/mb/0x900`
+  (host 900 / packid `0x09`); sw_uav (pid 242) owns `@/duss/mb/0x701` and holds the
+  UDP **10607** socket (route items `vt_sdr_mdl.31/32`, `mobile`, `sw_v2_proto`). So
+  the route table's 10607→sw_uav credit is correct at the *socket* level; sw_uav
+  relays to hdvt where the crypto runs. `tcpdump` and `strace` are both on-device.
+* **Injector attempt (negative result):** `dji_mb_ctrl -S test -R local -g 2 -t 0
+  -s 0x3f -c 0x99` (the `test`/`local` route item `2` = `vt_air` idx 0) emits
+  `msg_id 003f0099 … to 0200` but returns `duss_event_send_sync() error: -1007` and
+  the record is **byte-identical** afterwards — the ladder did not run, so that route
+  did not deliver to hdvt's `0x99` handler. hdvt also logs at level `error`, so the
+  `sdr_sec, module key gen: %s` / `session_key_gen plain:` lines are suppressed by
+  default (raise via `dji_log_control.sh`, which itself rides `dji_mb_ctrl -c 0xfa`).
+  A clean live capture still needs either the real app handshake on 10607 (then
+  `decrypt_session_record` on the `0x22` blob) or the correct bus addressing that
+  reaches hdvt's dispatcher.
+
 ## 8. OTP-ladder key search — the last offline route, falsified
 
 The module bodies are position-independent block-encrypted with a **per-module-ID

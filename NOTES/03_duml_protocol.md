@@ -28,10 +28,13 @@ status and what is still open.
 2. **Encrypted DUML payloads.** `cmd_type` bits 0–2 select an cipher id
    (0 none, 1 AES-128, 2 custom, 3 XOR, 4/5 DES, 6/7 AES-192/256). Only
    `enc=0` (`0x40`/`0xc0` flags) has been observed. The AES-128 path and its
-   key are unexplored — but the *key-exchange* side is now mapped:
-   `libdji_sdr_sec.so` decompiled at `11_offline_harness_overnight.md` §7.1
-   (SAAK-rooted session ladder; the on-device `data/sdr_sec_record` it needs
-   is not in any dump).
+   key are unexplored — but the *key-exchange* side is now fully mapped:
+   `libdji_sdr_sec.so` (§7.1) + the `dji_hdvt_uav` handshake handlers (§7.2)
+   give the SAAK-rooted session ladder and the duss msg ids (create `0x99`→`0x22`,
+   decrypt `0x9a`→`0x23`). Offline ladder reimplemented in `tools/sdr_sec_ladder.py`
+   (selftest passes vs the on-device KDF oracle). Still missing: the on-device
+   `data/sdr_sec_record` (not in any dump) and the on-wire `sw_v2_proto` frame
+   wrapper that carries these ids over UDP 10607.
 3. **Wireless DUML (hdvt).** The mobile app/Studio path. Not captured. Related
    strings in `dji_sys`: `FW transfering fw_size:%d`, `fw_flash_program` —
    likely the module-flash transport, worth hooking.
