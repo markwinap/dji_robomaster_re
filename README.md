@@ -242,6 +242,15 @@ enabled `/dev/ttyGS0 @ 8000000` USB-CDC DUML channel (`target: pc`, plain `v1`) 
 *is* a bridge-free entry point, in [`NOTES/16_route_table.md`](NOTES/16_route_table.md).
 Re-run the sweep with `tools/probe_robot_surface.py <robot-ip>`.
 
+That USB-CDC channel is no longer a paper finding: `tools/probe_usb_cdc.py` drives it
+from a laptop with a plain USB-C cable, and LED and gimbal commands ACK and physically
+actuate while telemetry streams, on stock firmware with **nothing installed on the
+robot**.  So the bridge is what the *network* path needs, not what the protocol needs —
+over the cable the robot speaks the same DUML the bridge was written to reach.  Video is
+**not** on that channel (the camera stream is not DUML), so the cable covers control and
+telemetry only.  Details in
+[`NOTES/13_wire_driver_guide.md`](NOTES/13_wire_driver_guide.md) §2.3.
+
 ## DJI software stack
 
 ### Binaries (`/system/bin`)
@@ -475,6 +484,7 @@ telemetry data contracts and a porting checklist, with no Python class names.
 | `tools/duml_sdk_test.py` | imports the real SDK `event_client` and proves byte-identical packing + `send_sync` results |
 | `tools/rm_move.py` | **raw-socket driver for both transports**: `--robot IP` (UDP 30030 handshake → 20020 commands) or `--unix` (on-device mb); subcommands `handshake`/`frames`/`enable`/`disable`/`info`/`move`/`wheels`/`pos`/`gimbal`/`recenter`/`led`/`fire`/`subscribe`/`watch`/`drive`/`stop` (`subscribe` sends one `0x48/0x03` per subject with its own `msg_id`; `watch` decodes `0x48/0x08` pushes by `msg_id` with all 15 subject decoders, and the plain `0x3f/0x2a`/`0x3f/0xb1` action pushes), plus `--dry-run` that prints frames without sending |
 | `tools/probe_robot_surface.py` | **read-only network-surface probe** (host side, py3): `tcp` connect sweep, `udp` probe that sends **real DUML frames** (`00/4f`, `00/01`, `3f/47`, `3f/d4`) at a port and decodes any reply, `bcast` listener on 40927/45678. `./probe_robot_surface.py 192.168.1.172 udp --port 10607 --cmd 00/4f` re-tests the app's door; frame builders byte-checked against the live `3f/47` reference (`NOTES/16_route_table.md` §16.8) |
+| `tools/probe_usb_cdc.py` | **bridge-free driver over USB CDC** (host side, py3 stdlib only): opens the robot's CDC-ACM gadget as raw 8N1 `termios`, resyncs the DUML stream on SOF, and runs `scan`/`watch`/`info`/`handshake`/`sweep`/`talkers`/`probe`/`telem`/`move`/`cmd`/`raw` against it. `move` is a closed loop — it subscribes `gimbal_pos`, commands `3f/b0` yaw +20° with a fresh `action_id`, and reads the angle back from telemetry (measured 26.0° of a commanded 26.3°, then 0.0° after `3f/b2`). Host slot is fixed at `1000`/`0x0a`; `--dry-run` prints frames without sending; selfcheck asserts 3 byte-exact reference frames |
 | `tools/check_note_frames.py` | frame-citation check for `NOTES/13`: every hex frame quoted there must come from `rm_move.py frames` or the two live captures in this file — 15 quoted, 0 problems |
 | `tools/check_rm_payloads.py` | conformance test: compares every `rm_move.py` payload builder against the DJI SDK's own `pack_req()`, and every receive-only path — the two action pushes and all 15 vbus subject payloads — against its `unpack_resp()` and `decode()` — 45 checks, 0 failures against `dji-sdk/RoboMaster-SDK` master (`--sdk <path>/src`) |
 | `tools/sec/dji_mb_ctrl` | **DJI's own DUML sender** (on-device): route table + sync request/reply |

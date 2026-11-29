@@ -71,7 +71,7 @@ decimal fields read as hex digits: host 906 → `@/duss/mb/0x906`, host 900 →
 | 20212 | TCP | **Closed — never a robot port.** `connect()` sweep shows it closed, no `dji.json` route item mentions it, no binary contains the literal; the earlier `README.md` row was unfounded and has been removed | `16_route_table.md` §16.2, §16.4 |
 | **10607** | UDP | the **RoboMaster app's own** DUML door: `vtair_service.mb_route_table.vt_sdr_mdl.31/32`, `iwlan0`, `server: true`, `protocol: sw_v2_proto`, `priority: HIGHEST`, `status: 1`. Owned by `dji_sw_uav` and guarded by the SAAK-rooted session key ladder (`11` §7.1) — four plain `enc=0` frames get no reply | VERIFIED listening; not usable as a plaintext door |
 | **22350** | TCP | `system_service.mb_route_table.system.31` — `target: pc`, `protocol: tcp`, `server: true`, **`status: 0`**: the only network-facing plain-`v1` route, shipped **disabled** | VERIFIED declared + closed |
-| `/dev/ttyGS0` | USB CDC | `system_service.mb_route_table.system.28/29` — `target: pc`, `protocol: v1`, `@8000000`, **`status: 1`**: a plain-DUML pipe to the bus, needing only a USB host. The bridge-free path | VERIFIED declared + node present; untested on the wire |
+| `/dev/ttyGS0` | USB CDC | `system_service.mb_route_table.system.28/29` — `target: pc`, `protocol: v1`, `@8000000`, **`status: 1`**: a plain-DUML pipe to the bus, needing only a USB host. The bridge-free path | **VERIFIED on the wire** — commands actuate, telemetry streams, host slot is `1000`/`0x0a`, no auth. See [`13_wire_driver_guide.md`](13_wire_driver_guide.md) §2.3 |
 
 Robot addresses: **AP mode** `192.168.2.1` (robot is the AP), **RNDIS/USB**
 `192.168.42.2`, **STA** — discover via 40927/45678. A TCP variant of the command channel
@@ -216,6 +216,15 @@ ACTIVE  ── commands §6, subscriptions §7, streams §8
   │
 [5] teardown: 48/04 per subscription, 48/02 node reset, 3f/d1 = 0
 ```
+
+On **USB CDC** (`/dev/ttyGS0`) the same machine simplifies, VERIFIED on the wire: there
+is no discovery and no `3f/d4` — that frame exists to hand the proxy a UDP source
+address, and a serial link has no address to hand.  The host's slot is fixed at
+**1000** (packid `0x0a`, plus `1001` for the second endpoint), so the sequence is
+`3f/d1` → `3f/19` → `48/01 node_id = 0x0a` → `3f/d5` at 1 Hz → `48/03`.  Two extra
+rules found there: subscriptions **outlive the link**, so `48/04` the id before
+reusing it (a collision answers retcode `0x23` and is otherwise silent); and only the
+one registered node receives pushes.  See [`13_wire_driver_guide.md`](13_wire_driver_guide.md) §2.3.
 
 Hard rules discovered on both server implementations:
 
@@ -389,6 +398,12 @@ commonly botched fields (VERIFIED: two independent implementations agree):
 `4` YCPN, `5` YCPO. Absolute vs relative targets use the **same opcode** — only this
 field and the applicable limits differ.
 
+`action_id` is a **task handle**, not padding (VERIFIED on hardware, fw 00.06.0521):
+the FC keys the running task on it, so reusing an id whose task the FC still holds
+open answers `retcode 0, accept 0` and then executes nothing, while `3f/b1` keeps
+reporting the old task.  Increment it per command.  `3f/b2` also latches `gimbal_pos`
+flags bit 2 (`return_center`), cleared only by `3f/b2` with `action_ctrl = 1`.
+
 `action_state` enum (push byte 2): `0` running, `1` succeed, `2` failed, `3` started;
 the server side also has `4` undefined, `5` rejected, `6` stopped. One client masks this
 byte `& 0x3` on the gimbal path only — match on 0/1/2 and treat anything else as
@@ -497,6 +512,14 @@ is the **only** field naming the subject in the resulting pushes — pushes re-e
 subscribe request's `seq_id`, so sequence numbers cannot demultiplex or de-duplicate
 them. Cadence: first push immediate, then every `1/sub_freq` s; a stalled server emits a
 catch-up burst.
+
+`48/03` / `48/04` retcodes measured on the S1 over USB CDC: `0x00` success for both;
+**`0x23`** on `48/03` = the `msg_id` is already bound, and the subscribe is then ignored
+so the client keeps receiving whatever the previous run bound to that id; `0x05` on
+`48/04` = that `msg_id` is not bound (measured on a clean slate — treat it as the
+benign "nothing to delete").  A `48/04` retcode of `0x0c` also appears in some router
+states and is **not characterised**.  `48/01` for a second node on the same link gets
+**no reply at all** — one link, one node.
 
 ---
 

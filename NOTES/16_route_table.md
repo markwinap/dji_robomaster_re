@@ -241,8 +241,24 @@ out.  This is the real reason the portal needs a bridge.
 This is the cleanest bridge-free path: a USB **host** (a laptop, or an **ESP32-S3**
 as a USB host CDC) plugged into the S1's USB port gets a plain DUML pipe into the
 same bus the bridge uses — no robot-side software, no session crypto, no auth.
-It also settles the ESP32 question: the ESP32-S3 path is config-confirmed, though
-still untested on hardware.
+It also settles the ESP32 question: the ESP32-S3 path rides the same channel.
+
+**Now proven on the wire** (`tools/probe_usb_cdc.py`, macOS, `/dev/cu.usbmodem1405`):
+
+| step | result |
+|---|---|
+| attach the cable | the robot pushes DUML immediately, unsolicited: `00/01` version replies from `306`, `400`, `2300`, `2401`–`2406`, `00/0e` from `600`, `00/42` from `801` |
+| host slot | every frame is addressed to receiver **1000** (packid `0x0a`) or **1001** (`0x2a`). A frame claiming sender `906` — the slot the on-robot bridge uses — is ignored entirely |
+| `3f/d1` SDK mode, `3f/19` work mode, `3f/33` LED | all ACKed retcode `0x00`; the LEDs physically changed green → blue → off |
+| `3f/b0` GIMBAL_MOVE_TO yaw 26.3° → `400` | ACK `0x00`, and `gimbal_pos` telemetry read back **26.0°**; `3f/b2` returned it to 0.0°. `action_id` (byte 0) is a task handle — reusing one the FC still holds open acks `0x00` and does nothing |
+| `48/01` + `48/03` subscribe → `900` | pushes stream at the requested rate (9.8 Hz measured for 10 Hz) |
+| stream integrity | 175 consecutive frames, zero CRC failures |
+
+So the portal's full control surface except video works over one cable with **stock
+firmware and nothing installed on the robot**.  Operational details, the vbus
+retcodes (`0x23` stale-subscription collision, `0x05` delete-miss) and the
+one-node-per-cable limit are in [`13_wire_driver_guide.md`](13_wire_driver_guide.md)
+§2.3.
 
 ### WiFi TCP 22350 — declared, disabled
 

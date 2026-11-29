@@ -300,16 +300,26 @@ The crypto critical path (§0.5–§5) is separate from the *control* path.  Sin
 [`16_route_table.md`](16_route_table.md) closed the "why a bridge" question, the
 remaining control-path work, in value order:
 
-* [ ] **USB CDC probe on `/dev/ttyGS0`** — the only *stock* bridge-free DUML entry
-      point (`system_service.mb_route_table.system.28/29`, `status: 1`,
-      `protocol: v1`, `@8000000`).  Needs a USB **host**: laptop first (trivial),
-      then ESP32-**S3**.  Sequence to validate: `3f/d4` → `48/01` → `3f/d5` →
-      `3f/d1`, then normal bus commands.  Nothing holds the node until a host
-      attaches, so this is safe and fully reversible.
+* [x] **USB CDC probe on `/dev/ttyGS0`** — **done, and it works.** A Mac on the S1's
+      chassis USB port enumerates CDC-ACM and gets a plain, unauthenticated DUML pipe
+      to the bus: LED and gimbal commands ACK and physically actuate, telemetry
+      streams at the requested rate, all on stock firmware with nothing installed on
+      the robot.  `tools/probe_usb_cdc.py` (`scan`/`watch`/`talkers`/`probe`/`telem`/
+      `move`/`cmd`/`raw`).  Two corrections to the plan as written: the host slot on
+      this channel is **1000** (packid `0x0a`), not 906, and `3f/d4` is a
+      network-transport step that does not apply — the sequence is `3f/d1` → `3f/19`
+      → `48/01` → `3f/d5` → `48/04`/`48/03`.  Details in
+      [`13_wire_driver_guide.md`](13_wire_driver_guide.md) §2.3.
+* [ ] **ESP32-S3 USB-host CDC puck** — same channel, now known to work; the open
+      questions are the S3's CDC host driver and a WiFi-loss failsafe (there is no
+      watchdog on the wire protocol).
 * [ ] **Re-test UDP 10607 with plain `enc=0` frames** — `tools/probe_robot_surface.py
       <ip> udp --port 10607 --cmd 00/4f` gets no reply today.  One cheap extra
       experiment: run it *while* the DJI app holds a session, to see whether the
-      router accepts unencrypted frames on an established route.
+      router accepts unencrypted frames on an established route.  (Note: the `3f/d4`
+      probe in that tool was sending a malformed payload until now — the layout is
+      `u8 control, u8 host, u8 connection, u8 protocol, u8[4] ip, u16 port`; re-run
+      it with the fix in place.)
 * [ ] **Blackbox ports as a bridge-free telemetry source** — TCP 8916
       (`dji_blackbox`) streams records on connect with no auth.  Worth a parser:
       it would give telemetry with *zero* robot-side software, leaving the bridge

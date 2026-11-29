@@ -124,22 +124,87 @@ discovered on the LAN (`scan_robot_ip`, `conn.py:65-110`).
 attach to the sim — a client that works against the sim has never exercised the TCP branch
 of gen-B's `BaseConnection.create()` (`conn.py:153-168`).
 
-### 2.3 USB gadget serial `/dev/ttyGS0` — bridge-free, plain DUML, enabled as shipped
+### 2.3 USB gadget serial `/dev/ttyGS0` — bridge-free, plain DUML, **verified on the wire**
 
 `system_service.mb_route_table.system.28/29` (`dji_sys`'s table): `target: pc`,
 `channel: uart`, `protocol: v1` (**unencrypted DUML framing**), `interface:
 /dev/ttyGS0`, `baudrate: 8000000`, **`status: 1`**. The node exists
 (`crw------- root root 245, 0`), the gadget function list is
-`rndis,mass_storage,bulk,acm` (ACM present), and `android0/state` is `DISCONNECTED`
-with no process holding the fd — the gadget serial can only be opened once a USB
-**host** attaches, which is why it looks unused.
+`rndis,mass_storage,bulk,acm` (ACM present).
 
-So a USB host (a laptop, or an ESP32-**S3** in host mode) plugged into the S1's USB
-port gets the same bus the bridge uses, with no robot-side software, no session
-crypto and no auth. Frames are the §3 codec verbatim; the §2.1 receiver rules apply.
-Handshake to validate first: `3f/d4` → `48/01` → `3f/d5` → `3f/d1`.
-Full evidence in [`16_route_table.md`](16_route_table.md) §16.5. **Untested on the
-wire** — the only bridge-free path that is config-confirmed rather than proven.
+This is now **proven end to end** with `tools/probe_usb_cdc.py`: a USB-C cable from
+a Mac to the S1's chassis USB port enumerates a CDC-ACM node (`/dev/cu.usbmodem1405`)
+and the robot starts pushing DUML at us before we send a byte. Nothing is installed
+on the robot, no session crypto, no auth. Frames are the §3 codec verbatim.
+
+What the wire showed:
+
+| observation | evidence |
+|---|---|
+| the host slot on this channel is **1000** (packid `0x0a`), plus **1001** (`0x2a`) | every unsolicited frame is addressed to receiver 1000 or 1001; a frame claiming sender 906 is ignored |
+| the FC bus is directly reachable | `00/01` version broadcasts from `306` FC (`XW0607_FC_V2.0`), `400` gimbal (`GB16`), `2300` gun (`XW607_GUN_V3.0`), `2401`–`2406` the six ARM boards (`XW0607_ARM_V2.0`), `600` monitor (`00/0e`, 164 B ASCII), `801` → 1001 (`00/42`) |
+| the mb router host is still **900** | `48/01`, `3f/d1`, `3f/33` all answered by sender 900, which reports itself as `DJI P1 HDVT` |
+| actuation works | `3f/33` SYSTEM_LED_SET drove the LEDs green → blue → off, seen physically; `3f/b0` GIMBAL_MOVE_TO yaw 26.3° read back as **26.0°** from `gimbal_pos` telemetry, then `3f/b2` returned it to 0.0° |
+| telemetry works | `48/03` subscriptions stream at the requested rate (measured 9.8 Hz for a 10 Hz subscribe) |
+| the stream is byte-clean | 175 consecutive frames, zero CRC failures. The only artifact is entering mid-frame: the port always opens with one frame in flight, so the first discarded run is that frame's tail, not corruption |
+
+Handshake that actually applies here — **not** the §2.2 network one. `3f/d4`
+SET_SDK_CONNECTION is a proxy-transport step (it tells the router a UDP source
+address) and is meaningless over serial; `48/01` takes **our own packid** as the
+`node_id`:
+
+1. `3f/d1` SET_SDK_MODE `1` → receiver 900
+2. `3f/19` chassis work mode `1` → receiver 306 (bus-only, §2.1)
+3. `48/01` VBUS_ADD_NODE `node_id = 0x0a` → receiver 900 (retcode `0x50` = already
+   registered, treat as success)
+4. `3f/d5` heartbeat at 1 Hz
+5. `48/04` delete msg ids 1..N, then `48/03` subscribe → receiver 900
+
+Receiver routing is the §2.1 table unchanged: vbus/proxy (`48/xx`), `3f/d1`,
+`3f/33` LED and `3f/55` gun LED go to **900**; chassis cmds to **306**; gimbal
+`3f/b0`/`3f/b2` to **400**; gun `3f/51` to **2300**. Sending `48/01` to 306 answers
+retcode 2 and no pushes ever arrive.
+
+Two vbus behaviours a client must handle, both measured:
+
+- **Subscriptions outlive the host.** Unplugging the cable does not clear them. A
+  later run that re-uses a msg id gets retcode **`0x23`** and the subscribe is
+  silently ignored, so the client reads the *previous* run's subject under its own
+  id. Delete the range first (`48/04` per id; retcode `0x05` = not bound, which
+  is fine).
+- **Only one host node is accepted.** `48/01` for a second node (`0x0b`) gets no
+  reply at all, and its subscriptions produce nothing. One cable = one client.
+
+Gimbal task semantics, which cost the most debugging time here. `3f/b0`/`3f/b2` are
+**task-mode** commands (§6): byte 0 is `action_id`, a task handle the FC keys its
+gimbal task on, and completion is reported out-of-band as `3f/b1`.
+
+- Reusing an `action_id` whose task the FC still holds open answers ack `0000`
+  (retcode 0, accept 0 = "will run") and then **does nothing** — no motion, and the
+  `3f/b1` stream keeps reporting the *old* task (`percent` stuck around 97,
+  `state 0` = running). Increment `action_id` per command, which is what DJI's SDK
+  does; with fresh ids every move landed (26.3° commanded → 26.0° read back).
+- `3f/b2` latches `gimbal_pos` flags bit 2 (`return_center`), after which the body
+  reads `flags = 0x04`. `3f/b2` with `action_ctrl = 1` (cancel) clears it back to
+  `0x00`; `04/0d` suspend/resume and `04/4c` do not — `04/4c` moves `option_mode`
+  instead (`0x00`/`0x01`), and `3f/d1` off-then-on leaves `0x02`.
+- `3f/b1` delivery on this channel is **not reliable**: the verified successful move
+  produced no `3f/b1` at all, while a wedged one produced a stream of them. Use
+  `gimbal_pos` telemetry as the success signal, not the task push.
+- A move commanded well past the mechanical yaw range (the `3f/b1` yaw field swept
+  monotonically through ±180° at the commanded 60°/s) left the gimbal ignoring both
+  `3f/b0` and `04/0c` for a while; it recovered without a reboot, after a `3f/b2`
+  cancel. **INFERENCE** on the recovery mechanism — the loss of response and the
+  cancel are both VERIFIED, the causal link is not. Keep absolute targets inside
+  ±150° and the problem does not appear.
+
+Body sizes confirmed against §14's table: attitude 12, gimbal_pos 9, esc 36,
+battery 10, tof 20, velocity 24, position 12, imu 24.
+
+Video is **not** available on this channel — the gadget also offers `rndis`, which
+would give an IP link on Linux (macOS ships no RNDIS driver), but the camera stream
+is not DUML and the robot still binds no SDK media port (§2.2). Full evidence in
+[`16_route_table.md`](16_route_table.md) §16.5.
 
 ### 2.4 Addressing
 
@@ -787,6 +852,9 @@ proves it.
 | 27 | **Some push fields are never written** — SBUS's 16 channels, five SaStatus flags, GimbalPos byte 8 and the ToF trailing byte are uninitialised in the sim, so they drift between pushes | do not treat those fields as state, in the sim or in a fixture you record from it (§8.2) |
 | 28 | **ToF distances are big-endian** — the only big-endian field in the protocol, and the payload is 21 bytes, not 20 | hand-assemble `buf[i*5+3]*256 + buf[i*5+4]` and size the ToF buffer at 21 (§8.2) |
 | 29 | **`0x3f/0xd1 = 0` kills your subscriptions, silently** — the sim's `set_enable_sdk(false)` calls `publishers.clear()` | re-subscribe after disabling SDK mode, and never send `0x3f/0xd1 = 0` as a "polite logout" while you still want telemetry (§8.3) |
+| 30 | **`action_id` is a task handle, not padding** — on hardware, reusing one the FC still holds open acks `0000` and moves nothing, while `3f/b1` keeps reporting the old task at `percent≈97 state=0` | increment `action_id` on every `3f/b0`/`3f/b2`/`3f/25`, and send the previous one with `action_ctrl = 1` if you need to take control back (VERIFIED, §2.3) |
+| 31 | **`3f/b2` latches `gimbal_pos` flags bit 2** (`return_center`, body byte 7 → `0x04`) and `04/0d`/`04/4c` do not clear it | clear it with `3f/b2` at `action_ctrl = 1`; read the flag byte as state, not as noise (§2.3) |
+| 32 | **`3f/b1` is not a reliable success signal on the USB CDC channel** — a verified successful move produced none, a wedged one streamed them | close the loop on `gimbal_pos` telemetry instead (§2.3) |
 
 ---
 
