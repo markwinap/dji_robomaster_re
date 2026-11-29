@@ -61,7 +61,35 @@ s.sendto(frame, '\0/duss/mb/0x900')
   only DUML exchange ever run live in this session.
 * `tools/rm_move.py --unix` uses this path.
 
+**Hardware-verified actuation over the bus (2026-11-28, fw 00.06.0521, STA).**
+Full control + telemetry loop proven through a UDP↔bus bridge
+(`robomaster_web/tools/duml_bus_bridge.py`, bound to 906, relaying to 0x900):
+
+* **The receiver byte selects the FC-side dispatcher.** The network proxy (when it
+  exists) rewrites receivers, so gen-B can send everything to `0x09`; on the raw bus
+  you must address the device host itself, exactly as the deployed gen-A SDK does
+  (`rm_module.py` `set_default_receiver`): chassis **306** (`3f/19/20/21/25`),
+  gimbal **400** (`3f/b0/b2`, `04/0c/0d`), gun **2300** (`3f/51`). With receiver
+  900 these commands get a 1-byte ack `0xe0` = `DUSS_MB_RET_INVALID_CMD`
+  (`duml_cmdset.py:166`) and nothing moves. Proxy-side commands (`3f/d1`, `3f/46/47`,
+  `3f/33` LEDs, `3f/55` gun LED, `48/*` vbus) *do* belong to 900.
+* **The chassis must be put in SDK work mode first**: `3f/19` payload `u8 1` to 306
+  (`rm_ctrl.py:355` `set_work_mode(chassis_sdk_mode)`). Until then `3f/20`/`3f/21`
+  are silently ignored — no ack, no motion (VERIFIED: wheels idle before, mecanum
+  rpm pattern `[+,-,-,+]` after).
+* `3f/21` is never ACKed (gen-A sends it `NO_ACK_TYPE`, `rm_module.py:146`) — confirm
+  motion via the `esc` telemetry rpm instead.
+* Gimbal `3f/b0` with `coordinate=4` (YCPN) moves and acks `0000`; `04/0c`
+  `GIMBAL_EXT_CTRL_ACCEL` velocity control works (receiver 400).
+
 ### 2.2 Network UDP — the path the public SDK uses (INFERENCE end-to-end)
+
+> **VERIFIED ABSENT on fw 00.06.0521 (STA, 2026-11-28):** the robot binds *no* SDK
+> network service — `/proc/net/udp` shows only 67/10607/ephemeral, and an fd→socket-inode
+> sweep finds no owner for 20020/30030; TCP 40921/40922 never appear (40921 is
+> INFERENCE-only in this repo's own notes). Enabling SDK mode over the bus (`3f/d1=1`,
+> ack `00`) opens nothing. The table below describes gen-B/sim expectations, not this
+> firmware; LAN access requires the on-device bridge of §2.1.
 
 ```python
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -269,8 +297,10 @@ be refused by hardware.
 ## 5. Making it move
 
 Three different commands, three different control modes. All three require SDK mode (§4
-step 4). Payload layouts are **VERIFIED** — each is confirmed by a gen-B packer *and* a sim
-decoder.
+step 4) **and** the chassis in SDK work mode — `0x3f/0x19` payload `u8 1` to receiver 306
+(`rm_ctrl.py:355`; VERIFIED on hardware: without it the commands are silently ignored).
+Over the raw bus they must also carry receiver **306**, not 900 (§2.1). Payload layouts
+are **VERIFIED** — each is confirmed by a gen-B packer *and* a sim decoder.
 
 ### 5.1 Velocity mode — `0x3f/0x21` `RM_SPEED_SET` (the usual one)
 
@@ -715,6 +745,8 @@ proves it.
 | 10 | **The vbus `node_id` is the packid byte**, not the host id | `0xc9`, not `906` (`dds.py:272`) |
 | 11 | **The sim never checks crc16** | do not conclude your CRC code is right because the sim accepted the frame (§3) |
 | 12 | **An ACK is not proof of actuation.** The sim ACKs hardware it was not built with | check the payload `retcode`/`accept`, and read telemetry to confirm motion (§7.4 of `12_sdk_api_map.md`) |
+| 13 | **On the raw bus the receiver byte is the dispatcher** — 900 answers `0xe0` for actuation cmds | address the device host: chassis 306, gimbal 400, gun 2300 (§2.1, VERIFIED) |
+| 14 | **Drive cmds are ignored (no ack!) unless chassis work mode = SDK** | send `0x3f/0x19 = 0x01` to 306 after connecting (VERIFIED: wheels idle before, spin after) |
 | 13 | **`0x3f/0x26` looks real but is dead** | use `0x3f/0x20` for wheel speeds (`12_sdk_api_map.md` §8 item 2) |
 | 14 | **`0x3f/0xd4`'s reply port is meaningless** — the robot does not pick a port | bind the port you announced yourself (§4 step 1) |
 | 15 | **Push destination is pinned once, by `0x48/0x01`** | keep sending from that same socket; rebinding, restarting the client, or NAT re-mapping after the handshake silently sends telemetry to the stale endpoint (§4 step 2) |
