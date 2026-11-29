@@ -196,13 +196,23 @@ xorout `0x0000`, over `frame[0 : len-2]`. The seed is not a guess: `dji_hdvt_uav
 
 **What the app actually sends here** — plaintext, readable, no session key anywhere:
 
-| from → to | cmd_set/cmd_id | count | note |
-|---|---|---|---|
-| `0x02` → `0x09` | `00/01` | 807 | device version request |
-| `0x09` → `0x02` | `00/02` | 209 | device version response |
-| `0x09` → `0x02` | `40/48` | 447 | |
-| `0x09`/`0xa9`/`0x28` → `0x02` | `00/3f` | 315 | buffer name — body carries ASCII `"0000000000000000000000000000"` and `"ABCDEFGHIJ0123456789"` |
-| `0x07` → `0x02` | `00/07` | 39 | |
+| from | cmd_set/cmd_id | count | rides | note |
+|---|---|---|---|---|
+| app `0x02` -> `0x09` | `00/01` | 1807 | type-4 | device version poll, ~1 Hz - doubles as the session keepalive |
+| app `0x02` -> `0x09` | `00/3f` | 81 | type-5 | buffer setup |
+| app `0x02` -> `0x09` | `40/3f` | 28 | type-5 | buffer config; payload leads with a buffer id (`0x77`, `0xb3`, `0xa3`) |
+| app `0x02` -> `0x28`/`0x01`/`0x03`/`0x07`/`0xa9`/`0xf1` | `40/00`, `40/02`, `40/07`, `40/0a`, `40/3f` | 24 | type-5 | per-module config |
+| robot `0x09` -> app | `00/02` | - | type-1 | device version, pushed ~3 Hz |
+| robot `0x09` -> app | `40/48` | - | type-1 | telemetry (attitude/position), ~10 Hz |
+| robot `0x09`/`0xa9`/`0x28` -> app | `00/3f` | 315 | type-1 | buffer name - body carries ASCII `"0000000000000000000000000000"` and `"ABCDEFGHIJ0123456789"` |
+| robot `0x07` -> app | `00/07` | 39 | type-1 | |
+
+Note the split: the app's own control traffic is the **`0x40` buffer/config cmdset on
+type-5 reliable packets**, and it never issues a `0x3f` SDK command on this channel. A
+third-party `3f/47` or `3f/1c` sent on either type-4 or type-5 is accepted by the transport
+(no NAK, telemetry keeps flowing) but produces no DUML reply - those cmdsets are served on
+the internal duss bus and the USB CDC port, not relayed to the mobile path. Both type-4 and
+type-5 from a third-party client are accepted and acked.
 
 Two conclusions that overturn the §1.2 row above:
 
