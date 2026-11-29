@@ -349,9 +349,12 @@ stock).
   (`3f/47` 906→900 = `550d0433c9090100403f4750ef`).
   `./probe_robot_surface.py 192.168.1.172 udp --port 10607 --cmd 00/4f` is the
   one-liner that re-tests the app's door.
-* Still untested: does `dji_sw_uav` answer a plain `enc=0` DUML frame on UDP 10607
-  from a host that never ran the session handshake?  The probe is ready; the answer
-  so far is silence (no reply to any of the four frames).
+* ~~Still untested: does `dji_sw_uav` answer a plain `enc=0` DUML frame on UDP 10607
+  from a host that never ran the session handshake?~~ — **answered**: yes, with no
+  crypto at all, but the frame must arrive inside a live `sw_v2_proto` session. The
+  robot allocates peer state only for a manage request (header `type & 0x7f == 0`) and
+  silently drops everything else, which is why the probe saw only silence. Full
+  transport, handshake and a working client: `14` §1.3 and `tools/sw_v2_client.py`.
 * Still untested: the USB CDC handshake on `/dev/ttyGS0`
   (`3f/d4 → 48/01 → 3f/d5 → 3f/d1`) with a real USB host attached.
 * Open: `dji_mb_ctrl`'s `-b` batch format, and whether `-i` can be driven with a

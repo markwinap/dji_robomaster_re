@@ -401,3 +401,19 @@ unlocks nothing new — the boot kernel is already recovered in plaintext from R
 (`kernel_ram.bin`), and the boot *body* is separately white-box-encrypted (the
 scramble layer is not the body cipher). And it has zero bearing on module firmware,
 which never reaches `dji_verify`. The module body key stays MCU-side.
+
+## 11. Scope correction: the SAAK ladder does not guard the app channel
+
+The ladder in §7.2 is real and now fully derived — `tools/sdr_sec_ladder.py` reproduces the
+on-device KDF oracle and the whole chain from the unit's actual SAAK
+(`0727ee9f…` → `module_key = c340d3620adc887dd47c759c3ad371db`). But two captures of the
+official app on UDP 10607 contain **zero** `0x3f/0x99` create and `0x3f/0x9a` decrypt
+frames, and `/data/sdr_sec_record` stayed byte-identical to the file we provisioned
+ourselves — the robot never wrote it.
+
+So the ladder belongs to the SDR/air-link and module-firmware path, not to the mobile
+app's DUML session. What gates UDP 10607 is the `sw_v2_proto` manage exchange: the robot
+allocates peer session state only for a manage request and drops everything else in
+silence. A third-party client that sends its own manage request is served plaintext DUML
+v2 and live telemetry with no key material at all. See `14` §1.3 and
+`tools/sw_v2_client.py`; that is the practical route to "talk to the robot".

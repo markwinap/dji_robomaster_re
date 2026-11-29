@@ -27,17 +27,20 @@ status and what is still open.
    (`RM_SDK_MODE_SET 0x3f/0xD1`). Never exercised end-to-end.
 2. **Encrypted DUML payloads.** `cmd_type` bits 0–2 select an cipher id
    (0 none, 1 AES-128, 2 custom, 3 XOR, 4/5 DES, 6/7 AES-192/256). Only
-   `enc=0` (`0x40`/`0xc0` flags) has been observed. The AES-128 path and its
-   key are unexplored — but the *key-exchange* side is now fully mapped:
+   `enc=0` (`0x40`/`0xc0` flags) has been observed — and now *explained*: the
+   official app does not encrypt on UDP 10607 either. The AES-128 path and its
+   key are unexercised, but the *key-exchange* side is fully mapped and closed:
    `libdji_sdr_sec.so` (§7.1) + the `dji_hdvt_uav` handshake handlers (§7.2)
    give the SAAK-rooted session ladder and the duss msg ids (create `0x99`→`0x22`,
-   decrypt `0x9a`→`0x23`). Offline ladder reimplemented in `tools/sdr_sec_ladder.py`
-   (selftest passes vs the on-device KDF oracle). Still missing: the on-device
-   `data/sdr_sec_record` (not in any dump) and the on-wire `sw_v2_proto` frame
-   wrapper that carries these ids over UDP 10607.
-3. **Wireless DUML (hdvt).** The mobile app/Studio path. Not captured. Related
-   strings in `dji_sys`: `FW transfering fw_size:%d`, `fw_flash_program` —
-   likely the module-flash transport, worth hooking.
+   decrypt `0x9a`→`0x23`), reimplemented offline in `tools/sdr_sec_ladder.py`
+   (selftest passes vs the on-device KDF oracle, and the ladder is confirmed
+   against the unit's real SAAK). **The ladder turns out not to guard the app
+   channel at all** — see `14` §1.3: no `0x3f/0x99` exchange ever appears on
+   10607 and every frame there is plaintext.
+3. **Wireless DUML (hdvt).** ~~Not captured~~ — **resolved**: the mobile path is
+   `sw_v2_proto` on UDP 10607, fully decoded from `libduml_frwk.so` and driven
+   end-to-end by `tools/sw_v2_client.py` (manage handshake → plaintext DUML v2 →
+   live telemetry). See `14` §1.3.
 4. **Virtual bus telemetry schema.** ~~uuid → signal map not enumerated~~ —
    **resolved**: the 15-subject uuid table and all payload layouts are
    enumerated in `13_wire_driver_guide.md` and `14_raw_protocol_spec.md` §7.

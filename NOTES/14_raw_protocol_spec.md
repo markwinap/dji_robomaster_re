@@ -84,11 +84,12 @@ it has never been observed: **INFERENCE**. Plan for UDP.
 `dji/duml/framework/wl/wl_sw_v2.c`, compiled into `libduml_frwk.so`. `dji_sw_uav` is only a
 thin monitor around that library — it owns no socket and no codec.
 
-Captured live off `wlan0` while the official app was connected (26 336 packets), then
-decoded and cross-checked against the decompile. Codec + client:
-[`tools/sw_v2_client.py`](../tools/sw_v2_client.py) — `--selftest <pcap>` gives 6454 packets
-decoded, 0 header-checksum failures, 1898/1898 frames CRC-verified, 62/62 P->R packets
-re-encoded byte-for-byte.
+Captured live off `wlan0` while the official app was connected, then decoded and
+cross-checked against the decompile. Codec + client:
+[`tools/sw_v2_client.py`](../tools/sw_v2_client.py). `--selftest <pcap>` validates it against
+a capture; two independent captures both come out clean — 6454 packets decoded / 1898 frames
+CRC-verified / 2032 type-4 + 62 type-5 re-encoded byte-for-byte, and 5924 / 3603 /
+1681 + 76. Zero header-checksum and zero length failures across ~49 000 UDP packets.
 
 **Packet header — 8 bytes** (little-endian), from the builder `FUN_0005413c` and the
 receiver `SW_Pro_Uav_Manage_Recv_Deal` @ `0x54f28`:
@@ -117,14 +118,19 @@ the counter space is 8192 and it wraps modulo 8192. The window is 20 per channel
 | type | direction | role | count |
 |---|---|---|---|
 | `0x00` / `0x80` | both | manage — opens/refreshes the session | 1 pair per session |
-| `1` | robot → client | control/ack: 3 × `{u16 tx, u16 rx, u32 nak}`, `u16 duml_len`, frames | 4116 |
+| `1` | robot → client | control/ack: `n` × `{u16 tx, u16 rx, u32 nak}`, `u16 duml_len`, frames | 4116 |
 | `2` | robot → client | stream (video/OSD), opaque here | 20108 |
-| `3` | robot → client | reliable: `{u16 prev, u16 cur, u32 0}`, `u16 ctr`, `u16 0`, frames | 18 |
+| `3` | robot → client | reliable: `{u16 prev, u16 cur, u32 0}`, `u16 ctr`, `u16 rel_x`, frames | 18 |
 | `4` | client → robot | control/ack — **this is where the app's DUML rides** | 2032 |
 | `5` | client → robot | reliable, same shape as 3 — carries the `00/3f` buffer traffic | 62 |
 
-Type-4 packets carry header `seq_field = 0`; the three channel slots echo the counters seen
-on the wire, and entries 2–3 move independently per stream.
+Control bodies are `n` eight-byte channel slots followed by `u16 duml_len`. The count is
+negotiated, not fixed: 3 is the norm but 4-slot packets exist, so `parse_packet()` solves
+for `n` from the invariant `duml_len == len(body) - 8n - 2`. Type-4 packets carry header
+`seq_field = 0`; the channel slots echo the counters seen on the wire and each slot tracks
+its own stream. In type-5, `ctr` is a plain per-packet counter and `rel_x` is per-link
+state rather than a counter: it is 0 on the DUML control link (`0x441d`) in one capture and
+a constant 96 on the media link (`0x71ec`) in the other.
 
 **The manage request — the piece that gates everything.** A peer with no session gets
 silently ignored at any other packet type: `SW_Pro_Uav_Manage_Recv_Deal` is the only path
