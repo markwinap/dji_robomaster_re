@@ -179,3 +179,58 @@ the ECB finding; see [`05_dead_ends.md`](05_dead_ends.md) §1.
   git config --global user.name  "markwinap"
   git config --global user.email "markwinap@gmail.com"
   ```
+
+---
+
+## 8. Firmware version landscape (researched 2026-11-28)
+
+**Our robot runs `00.06.0521` (live `00/4f` read) and that is the newest S1
+firmware publicly available — there is no newer release to diff against.**
+
+Official version history (DJI release-notes PDF, still the newest doc on the
+download center as of 2026-11-28 —
+`https://dl.djicdn.com/downloads/robomaster-s1/20200916/RoboMaster%20S1%20release%20note%20EN%202020.9.16.pdf`):
+
+| Date | Firmware | App |
+|---|---|---|
+| 2019-06-30 | v00.05.0020 | v1.0.2 |
+| 2019-07-19 | v00.05.0026 | v1.0.2 |
+| 2019-08-30 | v00.05.0028 | v1.0.4/1.0.5 |
+| 2019-09-29 / 10-12 | v00.05.0038 | v1.0.6/1.0.7 |
+| 2019-11-28 | v00.05.0046 | v1.0.8 |
+| 2020-03-23 | v00.05.0100 | v1.1.0/1.1.1 |
+| 2020-05-18 | v00.06.0100 | v1.1.2 |
+| 2020-07-01 | v00.06.0300 | v1.1.2 |
+| 2020-09-16 | v00.06.0500 (Education Hub support) | v1.1.4 |
+
+Why `00.06.0521` is the last one:
+
+* DJI's download center (`dji.com/downloads/products/robomaster-s1`, checked
+  2026-11-28) offers **no firmware files at all** for the S1 — only manuals,
+  and the newest release note is still the 2020-09-16 PDF. S1 updates shipped
+  only through the RoboMaster app OTA; the product is EOL and no OTA newer
+  than 0521 has ever been reported.
+* Our own dump matches a post-2020 maintenance build: the `0801` system module
+  is `v00.11.09.03_20200914` (Android base build
+  `eng.jenkins.20200914.035134`, see `08_ota_0801.md`), while MCU module
+  binaries in `module_firmware/00.06.0521/` run as late as
+  `xw607_0306_v01.03.32.00_20221223` (Dec 2022). So 0521 = 2020 base +
+  refreshed MCU images, rolled out ~2022-2023.
+* Community corroboration: a Nov-2025 CSDN write-up ("Robomaster S1 更新后没有
+  sdk 功能了", blog.csdn.net/iceeer/article/details/154611776) states the
+  current firmware is `00.06.0521` and its SDK test is exactly our finding —
+  TCP `40923` closed on the robot IP ⇒ network SDK unusable; the fix paths
+  offered are the `dji_scratch/sdk` + patched `dji_hdvt_uav` hack or a
+  firmware downgrade (mid-2025 Reddit threads). The
+  `pierluigizagaria/robomaster-s1-preservation` project (docs updated Oct 2026)
+  also treats `00.06.0521` as the reference build.
+
+What changed vs the last *documented* release (0500): DJI never published
+notes for 0521. Observed/known deltas:
+
+* **Network SDK service removed** — no listener on 40921/40922/40923
+  (VERIFIED on our robot, see `13_wire_driver_guide.md`); earlier firmware
+  served the Python SDK there. This is the reason `robomaster_web` needs the
+  `--bridge` bus fallback on this unit.
+* MCU module image refreshes (e.g. module `0306` at `v01.03.32.00`, built
+  2022-12-23) — contents not publicly documented.
