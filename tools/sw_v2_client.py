@@ -54,6 +54,11 @@ import struct
 import sys
 import time
 
+# u16 at header offset 2 is a per-link id handed to the header builder as
+# param_5 (FUN_0005413c).  The app runs two slide-window sessions on the same
+# UDP pair: 0x441d carries the DUML control traffic, 0x71ec the media/stream one.
+LINK_ID = 0x441D
+LINK_ID_MEDIA = 0x71EC
 MAGIC = b"\x44\x1d"
 SYNC = 0x55
 PROTO = 0x04
@@ -161,62 +166,109 @@ def parse_frames(buf: bytes):
         i += ln
 
 
+# ------------------------------------------------------------- manage handshake
+# The slide-window session is created on the robot only by a *manage request*:
+# type byte with & 0x7f == 0, seq_field 0, and a 40-byte parameter block.
+# SW_Pro_Uav_Manage_Recv_Deal @ 0x54f28 checks, in order:
+#   len >= 8, SW_CheckSum(bytes[0:7]) == bytes[7],
+#   (bytes[1] & 0xc0) == 0x80, declared length == received length,
+#   (bytes[6] & 0x7f) == 0
+# and only then allocates the 0x94-byte peer session.  Packets of any other type
+# from a peer with no session are dropped silently -- that is why our earlier
+# type-4/type-5 probes produced no reply at all.
+#
+# Captured from the real app (hs.pcap, 48 B, link id 0x71ec):
+#   3080ec71 0000 00 2d | 608f 64006400 c0051400 0064 00 64006400 c0051400 000064 00
+#                        6400 c0051400 0064 00 01 01 0401 02
+# Layout, from SW_Pro_Gnd_Manage_Send_Req @ 0x54194 (payload = conn+0x72, then
+# three 11-byte channel configs at conn+0x24/0x34/0x44, then flags):
+#   u16 initial reliable seq_field (random, from SW_Get_Random)
+#   3 x { u32, u32, u16, u8 }      per-channel QoS/window config
+#                                 (0x64=100, 0x5c0=1472 MTU, 0x14=20 window)
+#   u8, u8                        conn+0x4e, conn+0x4f
+#   u8 mode                       0 -> header type 0x80, else type 0x00
+#   u16, u8                       optional extra (present when mode != 0)
+MANAGE_TAIL = bytes.fromhex("64006400c005140000640064006400c005140000640014006400c00514000064000101040102")
+T_MANAGE = 0x00
+T_MANAGE_ALT = 0x80
+
+
+def build_manage(link_id: int, seqf: int, tail: bytes = MANAGE_TAIL,
+                 ptype: int = T_MANAGE) -> bytes:
+    payload = struct.pack("<H", seqf & 0xFFFF) + tail
+    total = HDR_LEN + len(payload)
+    hdr = bytes([total & 0xFF, ((total >> 8) & 0x3F) | 0x80])
+    hdr += struct.pack("<H", link_id & 0xFFFF) + b"\x00\x00" + bytes([ptype])
+    return hdr + bytes([xor8(hdr)]) + payload
+
+
 # ---------------------------------------------------------------- sw_v2 wrapper
-def _hdr(total: int, seqf: int, ptype: int) -> bytes:
-    hdr = bytes([total & 0xFF, ((total >> 8) & 0x3F) | 0x80]) + MAGIC
+def _hdr(total: int, seqf: int, ptype: int, link_id: int = LINK_ID) -> bytes:
+    hdr = bytes([total & 0xFF, ((total >> 8) & 0x3F) | 0x80])
+    hdr += struct.pack("<H", link_id & 0xFFFF)
     hdr += struct.pack("<H", seqf & 0xFFFF) + bytes([ptype])
     return hdr + bytes([xor8(hdr)])
 
 
 def build_control(seqf: int, channels=((0, 0, 0), (0, 0, 0), (0, 0, 0)),
-                  frames: bytes = b"", ptype: int = T_P2R_CONTROL) -> bytes:
+                  frames: bytes = b"", ptype: int = T_P2R_CONTROL,
+                  link_id: int = LINK_ID) -> bytes:
     """Type 1 / 4: three per-channel {tx_seq, rx_seq, nak} slots, then u16 duml_len."""
     body = b"".join(struct.pack("<HHI", a & 0xFFFF, b_ & 0xFFFF, n & 0xFFFFFFFF)
                     for a, b_, n in channels)
     body += struct.pack("<H", len(frames))
     total = HDR_LEN + len(body) + len(frames)
-    return _hdr(total, seqf, ptype) + body + frames
+    return _hdr(total, seqf, ptype, link_id) + body + frames
 
 
 def build_reliable(seqf: int, prev_seqf: int, ctr: int, frames: bytes,
-                   ptype: int = T_P2R_RELIABLE) -> bytes:
-    """Type 3 / 5: one {prev_seq, cur_seq, 0} slot, then u16 ctr + u16 0, then frames.
+                   ptype: int = T_P2R_RELIABLE, link_id: int = LINK_ID,
+                   rel_x: int = 0) -> bytes:
+    """Type 3 / 5: one {prev_seq, cur_seq, 0} slot, then u16 ctr + u16 rel_x, frames.
 
     In the capture every P->R type-5 packet has cur_seq == header seq and
     prev_seq == header seq - 8 (i.e. the 13-bit counter stepped by one).
     """
     body = struct.pack("<HHI", prev_seqf & 0xFFFF, seqf & 0xFFFF, 0)
-    body += struct.pack("<HH", ctr & 0xFFFF, 0)
+    body += struct.pack("<HH", ctr & 0xFFFF, rel_x & 0xFFFF)
     total = HDR_LEN + len(body) + len(frames)
-    return _hdr(total, seqf, ptype) + body + frames
+    return _hdr(total, seqf, ptype, link_id) + body + frames
 
 
 def parse_packet(raw: bytes):
     """Decode one sw_v2 packet, or None if it is not one."""
-    if len(raw) < HDR_LEN or raw[2:4] != MAGIC:
+    if len(raw) < HDR_LEN or (raw[1] & 0xC0) != 0x80:
         return None
     total = (raw[0] & 0xFF) | ((raw[1] & 0x3F) << 8)
     if total != len(raw):
-        return None  # IP fragment, or not sw_v2
+        return None  # truncated capture, or not sw_v2
     if xor8(raw[:7]) != raw[7]:
         return None
     seqf = struct.unpack_from("<H", raw, 4)[0]
     ptype = raw[6]
     body = raw[HDR_LEN:]
-    out = {"total": total, "seq_field": seqf, "seq": seq_of(seqf),
+    out = {"total": total, "link_id": struct.unpack_from("<H", raw, 2)[0],
+           "seq_field": seqf, "seq": seq_of(seqf),
            "seq_flags": seqf & 7, "type": ptype, "body": body}
     if ptype in (T_R2P_CONTROL, T_P2R_CONTROL):
-        n = len(body)
-        if n < 26:
+        if len(body) < 10:
             return None
-        out["channels"] = struct.unpack_from("<6H", body, 0)
-        out["duml_len"] = struct.unpack_from("<H", body, 24)[0]
-        out["frames"] = body[26:]
+        # The channel count is negotiated, not fixed: 3 is the norm, but 4-slot
+        # packets exist.  Solve for n from the invariant that the declared
+        # duml_len must equal the bytes left after the length field.
+        n = next((k for k in range(1, 9)
+                  if len(body) >= 8 * k + 2
+                  and struct.unpack_from("<H", body, 8 * k)[0] == len(body) - 8 * k - 2), 3)
+        out["channels"] = sum((struct.unpack_from("<HHI", body, 8 * i)
+                               for i in range(n)), ())
+        out["n_channels"] = n
+        out["duml_len"] = struct.unpack_from("<H", body, 8 * n)[0]
+        out["frames"] = body[8 * n + 2:]
     elif ptype in (T_R2P_RELIABLE, T_P2R_RELIABLE):
         if len(body) < 12:
             return None
         out["prev_seq_field"], out["cur_seq_field"] = struct.unpack_from("<HH", body, 0)
-        out["ctr"] = struct.unpack_from("<H", body, 8)[0]
+        out["ctr"], out["rel_x"] = struct.unpack_from("<HH", body, 8)
         out["frames"] = body[12:]
     else:
         out["frames"] = b""
@@ -236,7 +288,7 @@ def selftest(pcap: str) -> int:
           "frames": 0, "crc_ok": 0, "crc_bad": 0}
     types = {}
     shapes = {}
-    rt_ok = rt_bad = 0
+    rt_ok = rt_bad = ct_ok = ct_bad = 0
     for p in pkts:
         if UDP not in p:
             continue
@@ -245,7 +297,7 @@ def selftest(pcap: str) -> int:
             continue
         raw = bytes(u.payload)
         st["udp"] += 1
-        if len(raw) >= HDR_LEN and raw[2:4] == MAGIC:
+        if len(raw) >= HDR_LEN and (raw[1] & 0xC0) == 0x80:
             total = (raw[0] & 0xFF) | ((raw[1] & 0x3F) << 8)
             if total != len(raw):
                 st["frag"] += 1
@@ -260,11 +312,23 @@ def selftest(pcap: str) -> int:
         # byte-for-byte re-encode check, P->R only (we control that direction)
         if u.dport == 10607 and w["type"] == T_P2R_RELIABLE:
             rebuilt = build_reliable(w["seq_field"], w["prev_seq_field"], w["ctr"],
-                                     w["frames"])
+                                     w["frames"], link_id=w["link_id"],
+                                     rel_x=w["rel_x"])
             if rebuilt == raw:
                 rt_ok += 1
             else:
                 rt_bad += 1
+        if u.dport == 10607 and w["type"] == T_P2R_CONTROL:
+            ch = w["channels"]
+            n = w["n_channels"]
+            rebuilt = build_control(w["seq_field"],
+                                    tuple((ch[3 * i], ch[3 * i + 1], ch[3 * i + 2])
+                                          for i in range(n)),
+                                    w["frames"], link_id=w["link_id"])
+            if rebuilt == raw:
+                ct_ok += 1
+            else:
+                ct_bad += 1
 
         for fr, _ in parse_frames(w.get("frames", b"")):
             if fr["proto"] != PROTO:
@@ -284,6 +348,7 @@ def selftest(pcap: str) -> int:
     print(f"DUML frames            : {st['frames']}   CRC ok: {st['crc_ok']}"
           f"   bad: {st['crc_bad']}")
     print(f"P->R type-5 byte-exact re-encode: {rt_ok} ok, {rt_bad} bad")
+    print(f"P->R type-4 byte-exact re-encode: {ct_ok} ok, {ct_bad} bad")
     print("\npacket types:")
     for t, n in sorted(types.items()):
         print(f"  type {t} {PKT_TYPES.get(t, '?'):<20s} x{n}")
@@ -291,7 +356,8 @@ def selftest(pcap: str) -> int:
     for (src, dst, cs, cid), n in sorted(shapes.items(), key=lambda x: -x[1])[:20]:
         print(f"  {HOST_IDS.get(src, hex(src)):>14s} -> {HOST_IDS.get(dst, hex(dst)):<14s}"
               f"  set=0x{cs:02x} id=0x{cid:02x}  x{n}")
-    good = st["crc_ok"] and not st["crc_bad"] and not st["bad_xor"] and not rt_bad
+    good = (st["crc_ok"] and not st["crc_bad"] and not st["bad_xor"]
+            and not rt_bad and not ct_bad)
     return 0 if good else 1
 
 
@@ -300,35 +366,71 @@ class Client:
     """Minimal slide-window client: fresh session, random initial counters."""
 
     def __init__(self, host: str, port: int = 10607, sport: int = 0,
-                 seq13: int | None = None, ctr: int | None = None):
+                 seq13: int | None = None, ctr: int | None = None,
+                 link_id: int = LINK_ID):
         self.host, self.port = host, port
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         if sport:
             self.sock.bind(("", sport))
         self.sock.settimeout(3.0)
+        self.link_id = link_id
         # A brand-new peer starts from zero on the robot, so keep the first
         # counter small and non-zero: the window test rejects a zero delta.
         self.seq13 = seq13 if seq13 is not None else 1
         self.prev_seqf = seq_field(self.seq13)
         self.ctr = ctr if ctr is not None else random.randrange(1, 0x400)
         self.frames_sent = 0
+        self.manage_seqf = seq_field(random.randrange(1, 0x2000))
+        # robot's per-channel {tx,rx} counters, echoed back in our acks
+        self.robot_channels = [(0, 0, 0), (0, 0, 0), (0, 0, 0)]
+
+    def manage(self, tail: bytes = MANAGE_TAIL, ptype: int = T_MANAGE) -> bytes:
+        """Open the session: the robot allocates peer state only for this.
+
+        Confirmed live: the robot answers with a 9-byte type-0 ack whose single
+        payload byte is 01, then adopts our seq_field as the starting counter of
+        all three channels and begins streaming.  Every later packet must stay
+        inside the window of that counter, so seed our state from it.
+        """
+        pkt = build_manage(self.link_id, self.manage_seqf, tail, ptype)
+        self.sock.sendto(pkt, (self.host, self.port))
+        base = seq_of(self.manage_seqf)
+        self.seq13 = (base + 1) & 0x1FFF
+        self.prev_seqf = self.manage_seqf
+        self.ctr = (base >> 3) & 0xFFFF
+        return pkt
 
     def send(self, cmd_set: int, cmd_id: int, payload: bytes = b"",
-             dst: int = 0x09, src: int = 0x02, frame_seq: int | None = None) -> bytes:
+             dst: int = 0x09, src: int = 0x02, frame_seq: int | None = None,
+             reliable: bool = False, flags: int = 0x20) -> bytes:
+        """Carry a DUML request to the robot.
+
+        The app puts ordinary requests in **type-4** packets: header seq_field 0,
+        the three channel slots echoing the counters it last saw, then the frame.
+        Type 5 is rarer (62 of 26 336 packets) and carries the buffer-name traffic.
+        """
         frame = build_frame(cmd_set, cmd_id, payload, src=src, dst=dst,
                             seq=self.frames_sent if frame_seq is None else frame_seq,
-                            flags=0x56)
+                            flags=flags)
         self.frames_sent += 1
-        seqf = seq_field(self.seq13)
-        pkt = build_reliable(seqf, self.prev_seqf, self.ctr, frame)
-        self.prev_seqf = seqf
-        self.seq13 = (self.seq13 + 1) & 0x1FFF
-        self.ctr = (self.ctr + 1) & 0xFFFF
+        if reliable:
+            seqf = seq_field(self.seq13)
+            pkt = build_reliable(seqf, self.prev_seqf, self.ctr, frame,
+                                 link_id=self.link_id)
+            self.prev_seqf = seqf
+            self.seq13 = (self.seq13 + 1) & 0x1FFF
+            self.ctr = (self.ctr + 1) & 0xFFFF
+        else:
+            pkt = build_control(0, self.robot_channels, frame,
+                                link_id=self.link_id)
         self.sock.sendto(pkt, (self.host, self.port))
         return pkt
 
     def keepalive(self) -> bytes:
-        pkt = build_control(seq_field(0), ((0, 0, 0), (0, 0, 0), (0, 0, 0)))
+        """Type-4 ack/control packet, echoing the robot's own channel counters."""
+        pkt = build_control(seq_field(self.seq13), self.robot_channels,
+                            link_id=self.link_id)
+        self.seq13 = (self.seq13 + 1) & 0x1FFF
         self.sock.sendto(pkt, (self.host, self.port))
         return pkt
 
@@ -341,21 +443,47 @@ class Client:
             if show_all:
                 print(f"{addr[0]:<15s} raw[{len(raw)}] {raw[:24].hex()}")
             return
-        print(f"{addr[0]:<15s} len={w['total']:4d} type={w['type']} "
-              f"{PKT_TYPES.get(w['type'], '?'):<20s} seq={w['seq']:<5d} "
+        ch = w.get("channels")
+        if ch:
+            n = w["n_channels"]
+            self.robot_channels = [(ch[3 * i], ch[3 * i + 1], ch[3 * i + 2])
+                                   for i in range(n)]
+        if w["type"] == T_R2P_STREAM and not show_all:
+            return  # the robot floods 1472 B media packets; skip by default
+        print(f"{addr[0]:<15s} len={w['total']:4d} type={w['type']:<3d} "
+              f"{PKT_TYPES.get(w['type'], 'manage' if not (w['type'] & 0x7f) else '?'):<20s}"
+              f" link=0x{w['link_id']:04x} seq={w['seq']:<5d} "
               f"flags={w['seq_flags']}")
         for fr, _ in parse_frames(w.get("frames", b"")):
             print(f"    frame set=0x{fr['cmd_set']:02x} id=0x{fr['cmd_id']:02x} "
                   f"src=0x{fr['from']:02x} dst=0x{fr['to']:02x} seq={fr['seq']:<5d} "
                   f"crc={'ok' if fr['crc_ok'] else 'BAD'} pay={fr['payload'].hex()}")
 
-    def listen(self, seconds: float = 10.0, show_all: bool = False):
+    def listen(self, seconds: float = 10.0, show_all: bool = False,
+               keepalive: float = 0.0, poll: tuple | None = None):
+        """Receive for `seconds`, optionally refreshing the session as we go.
+
+        The app sends a type-4 packet roughly as often as it sends a frame
+        (2032 control packets for 1898 frames in the capture), so a silent
+        client will probably be aged out.  `keepalive` is the interval in
+        seconds; `poll` is a (cmd_set, cmd_id, payload) tuple to re-send.
+        """
         end = time.time() + seconds
+        next_tx = end
+        if keepalive or poll:
+            next_tx = time.time() + (keepalive or 0.1)
         while time.time() < end:
+            now = time.time()
+            if now >= next_tx:
+                if poll:
+                    self.send(*poll)
+                else:
+                    self.keepalive()
+                next_tx = now + (keepalive or 0.1)
             try:
                 raw, addr = self.recv()
             except socket.timeout:
-                return
+                continue
             self._show(raw, addr, show_all)
 
 
@@ -372,7 +500,17 @@ def main() -> int:
     ap.add_argument("--src", type=lambda x: int(x, 0), default=0x02)
     ap.add_argument("--seq13", type=int, default=None, help="initial 13-bit window counter")
     ap.add_argument("--ctr", type=int, default=None, help="initial reliable-message counter")
-    ap.add_argument("--keepalive", action="store_true", help="send a type-4 keepalive first")
+    ap.add_argument("--link-id", type=lambda x: int(x, 0), default=LINK_ID,
+                    help="u16 link id at header offset 2 (0x441d control, 0x71ec media)")
+    ap.add_argument("--manage", action="store_true",
+                    help="send the manage request first: this is what makes the robot "
+                         "allocate session state for our ip:port")
+    ap.add_argument("--keepalive", type=float, default=0.0, metavar="SEC",
+                    help="during --listen, send a type-4 ack every SEC seconds")
+    ap.add_argument("--poll", action="store_true",
+                    help="with --send, re-send the request every --keepalive seconds")
+    ap.add_argument("--reliable", action="store_true",
+                    help="carry the frame in a type-5 reliable packet instead of type-4")
     ap.add_argument("--listen", action="store_true", help="decode traffic for --seconds")
     ap.add_argument("--seconds", type=float, default=10.0)
     ap.add_argument("--show-all", action="store_true")
@@ -383,24 +521,28 @@ def main() -> int:
     if not a.host:
         ap.error("--host is required for live modes")
 
-    c = Client(a.host, a.port, a.sport, seq13=a.seq13, ctr=a.ctr)
-    if a.send:
-        cs, cid = (int(x, 16) for x in a.send.lower().split("."))
-        pay = bytes.fromhex(a.payload.replace(" ", "")) if a.payload else b""
-        if a.keepalive:
-            pkt = c.keepalive()
-            print(f"tx {len(pkt)}B keepalive  {pkt.hex()}")
-        pkt = c.send(cs, cid, pay, dst=a.dst, src=a.src)
-        print(f"tx {len(pkt)}B -> {a.host}:{a.port}  {pkt.hex()}")
-        for _ in range(4):
+    c = Client(a.host, a.port, a.sport, seq13=a.seq13, ctr=a.ctr, link_id=a.link_id)
+    if a.manage:
+        pkt = c.manage()
+        print(f"tx {len(pkt)}B manage  {pkt.hex()}")
+        for _ in range(3):
             try:
                 raw, addr = c.recv()
             except socket.timeout:
-                print("rx timeout")
+                print("  (no manage reply)")
                 break
+            print(f"  rx {len(raw)}B {raw.hex()}")
             c._show(raw, addr, a.show_all)
-        return 0
-    c.listen(a.seconds, a.show_all)
+    poll = None
+    if a.send:
+        cs, cid = (int(x, 16) for x in a.send.lower().split("."))
+        pay = bytes.fromhex(a.payload.replace(" ", "")) if a.payload else b""
+        pkt = c.send(cs, cid, pay, dst=a.dst, src=a.src)
+        print(f"tx {len(pkt)}B -> {a.host}:{a.port}  {pkt.hex()}")
+        if a.poll:
+            poll = (cs, cid, pay)
+    interval = a.keepalive or (1.0 if poll else 0.0)
+    c.listen(a.seconds, a.show_all, keepalive=interval, poll=poll)
     return 0
 
 

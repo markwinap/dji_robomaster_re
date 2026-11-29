@@ -80,25 +80,93 @@ it has never been observed: **INFERENCE**. Plan for UDP.
 
 ### 1.3 `sw_v2_proto` on UDP 10607 — the app's actual transport (VERIFIED on the wire)
 
-Captured live off `wlan0` while the official DJI RoboMaster app was connected (26 336
-packets), then decoded. Codec + validator: [`tools/sw_v2_client.py`](../tools/sw_v2_client.py)
-(`--selftest <pcap>` → 1817/1817 frames CRC-verified, 0 bad; 200/200 app frames
-re-encoded byte-for-byte).
+`sw_v2_proto` is DJI's **slide-window** reliable-UDP layer: source path
+`dji/duml/framework/wl/wl_sw_v2.c`, compiled into `libduml_frwk.so`. `dji_sw_uav` is only a
+thin monitor around that library — it owns no socket and no codec.
 
-**Packet wrapper** (little-endian unless noted):
+Captured live off `wlan0` while the official app was connected (26 336 packets), then
+decoded and cross-checked against the decompile. Codec + client:
+[`tools/sw_v2_client.py`](../tools/sw_v2_client.py) — `--selftest <pcap>` gives 6454 packets
+decoded, 0 header-checksum failures, 1898/1898 frames CRC-verified, 62/62 P->R packets
+re-encoded byte-for-byte.
+
+**Packet header — 8 bytes** (little-endian), from the builder `FUN_0005413c` and the
+receiver `SW_Pro_Uav_Manage_Recv_Deal` @ `0x54f28`:
 
 ```
-u16   total packet length | 0x8000        (0x8022 -> 34-byte keepalive)
-u16   magic 0x1d44                        ("D\x1d" on the wire)
-u32 BE packet counter, per direction
-N * { u16 seq, u16 ack, u32 zero }        per-channel state; N = 3 observed
-u16   DUML byte length (0 == keepalive, no frames follow)
-...   DUML v2 frames
+u8  len_lo                          whole packet, header included
+u8  ((len >> 8) & 0x3f) | 0x80      receiver requires (byte1 & 0xc0) == 0x80
+u8  link_id_lo  \                   per-link id handed to the builder as param_5
+u8  link_id_hi  /                   0x441d = DUML control, 0x71ec = media/stream
+u16 seq_field                       13-bit counter in bits 3..15, 3 flag bits in 0..2
+u8  type                            see the table below
+u8  xor                             XOR of bytes[0:7]  (SW_CheckSum @ 0x53e7c)
 ```
 
-The first channel entry is a live seq/ack pair — a robot→phone packet carries
-`seq=0xe3c8, ack=0xe430` and the phone's next packet answers with `seq=0xe430,
-ack=0xe430` in the same slot. Entries 2–3 carry per-stream state and move independently.
+The receiver's checks, in order: `len >= 8`; `SW_CheckSum(bytes[0:7]) == bytes[7]`;
+`(byte1 & 0xc0) == 0x80`; declared length == received length. Anything failing them is
+dropped with no reply — an earlier probe of ours failed only because byte 7 was `0x00`
+where the XOR gives `0xe3`.
+
+`seq_field` is compared with `& 0xfff8` / `>> 3` and differences masked with `& 0x1fff`, so
+the counter space is 8192 and it wraps modulo 8192. The window is 20 per channel
+(`SW_Pro_Gnd_Entry_Start` writes `0x14` at the three channel slots).
+
+**Packet types** (counts from the 26 336-packet capture):
+
+| type | direction | role | count |
+|---|---|---|---|
+| `0x00` / `0x80` | both | manage — opens/refreshes the session | 1 pair per session |
+| `1` | robot → client | control/ack: 3 × `{u16 tx, u16 rx, u32 nak}`, `u16 duml_len`, frames | 4116 |
+| `2` | robot → client | stream (video/OSD), opaque here | 20108 |
+| `3` | robot → client | reliable: `{u16 prev, u16 cur, u32 0}`, `u16 ctr`, `u16 0`, frames | 18 |
+| `4` | client → robot | control/ack — **this is where the app's DUML rides** | 2032 |
+| `5` | client → robot | reliable, same shape as 3 — carries the `00/3f` buffer traffic | 62 |
+
+Type-4 packets carry header `seq_field = 0`; the three channel slots echo the counters seen
+on the wire, and entries 2–3 move independently per stream.
+
+**The manage request — the piece that gates everything.** A peer with no session gets
+silently ignored at any other packet type: `SW_Pro_Uav_Manage_Recv_Deal` is the only path
+that allocates the 0x94-byte peer session, and it requires header `type & 0x7f == 0`. The
+request is 48 bytes, captured from the app and reproduced byte-for-byte by
+`build_manage()`:
+
+```
+30 80 ec71 0000 00 2d | 608f 64006400 c0051400 0064 00
+                       64006400 c0051400 000064 00
+                       6400 c0051400 0064 00 01 01 0401 02
+```
+
+Payload layout, from `SW_Pro_Gnd_Manage_Send_Req` @ `0x54194`:
+
+```
+u16  initial seq_field          random, from SW_Get_Random()
+3 x  { u32, u32, u16, u8 }      per-channel config: 0x64=100, 0x5c0=1472 MTU, 0x14=20 window
+u8, u8                          conn+0x4e, conn+0x4f
+u8   mode                       0 -> header type 0x80, non-zero -> type 0x00
+u16, u8                         optional tail, present when mode != 0
+```
+
+The robot answers with a 9-byte type-0 packet whose single payload byte is `01` (accept),
+then **adopts our `seq_field` as the starting counter of all three channels** and starts
+streaming. There is no challenge, no token, no key, and no peer allowlist — the robot side
+is just `Udp_Create(port)`.
+
+**Verified live, no app and no session key.** From a laptop to the robot's STA address
+`192.168.1.172:10607`, source port 10608:
+
+```
+tx 30801d44 0000 00 e9 1046 64006400c0051400006400...   manage, link id 0x441d
+rx 09801d44 0000 00 d0 01                               manage ack: accepted
+rx 22801d44 0000 01 fa 1046 1046 ...                    robot adopted 0x4610 on all 3 channels
+tx 3a801d44 0000 04 e7 <channels> 1800 5518 0420 0209 <seq> 0001 <payload> a09b
+rx ...  set=0x00 id=0x02 src=0x09 dst=0x02 crc=ok       device version response
+rx ...  set=0x40 id=0x48 src=0x09 dst=0x02 crc=ok      attitude / position telemetry
+```
+
+One manage request plus one type-4 request produced 101 CRC-verified DUML frames in ten
+seconds, including the `00/02` reply to our own `00/01`.
 
 **DUML v2 frame** — note this is *not* the §2 v1 codec; the header is 10 bytes, not 11:
 
@@ -132,21 +200,20 @@ xorout `0x0000`, over `frame[0 : len-2]`. The seed is not a guess: `dji_hdvt_uav
 
 Two conclusions that overturn the §1.2 row above:
 
-1. **The session-key ladder does not protect this channel.** No `0x3f` cmdset appears on
-   10607 at all, no `0x99`/`0x9a` create/decrypt handshake is ever issued by the app, and
+1. **The session-key ladder does not protect this channel.** No `0x3f` cmdset handshake
+   appears on 10607, no `0x99`/`0x9a` create/decrypt exchange is ever issued by the app, and
    `/data/sdr_sec_record` never existed on this unit (we provisioned it ourselves — `11`
-   §7.2). The payloads decode as ASCII straight off the wire.
-2. **The blocker is registration, not crypto.** A client packet with a byte-exact wrapper
-   and a correct CRC (`55 18 04 20 02 09 <seq> 00 01 …`, CRC `a09b`) reaches the robot —
-   on-device `tcpdump` shows it arrive — and `dji_sw_uav` answers nothing, in AP mode or
-   in STA mode (`192.168.1.172`), from an ephemeral source port or from `10608`. The
-   wrapper's per-channel state is the prime suspect: a real session's counters are already
-   non-zero and mirrored, so `sw_uav` almost certainly drops packets whose channel state
-   does not match a registered client.
+   §7.2). The payloads decode as ASCII straight off the wire, and a third-party client that
+   sends its own manage request is served the same telemetry. The ladder in `11` is real and
+   now fully derived, but it guards the *air-link / module-firmware* path, not this one.
+2. **The gate is the slide-window manage exchange, not crypto.** Our earlier byte-exact DUML
+   frames were dropped because they rode packets of a type that carries no session, with a
+   wrong header checksum and counters outside the window. Once a manage request is sent, the
+   same frames are answered.
 
-Missing piece, stated plainly: **the `sw_v2_proto` client-registration exchange** — the
-first packets a client sends before its DUML is routed. Capture it by arming `tcpdump` on
-`wlan0` *before* the app connects (both captures so far started mid-session).
+Also worth noting: the 470-byte robot→client packets that look like a separate path are
+simply 1472-byte type-2 stream packets truncated by the capture snaplen — same transport,
+same header, same checksum.
 
 ---
 
