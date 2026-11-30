@@ -400,6 +400,32 @@ for.** A client that joins mid-stream decodes immediately, and any error is swep
 carry no SPS/PPS (`SPS x0 PPS x0`), so the decoder has nothing to initialise from. The 13
 SPS+PPS pairs in a 20 s run are a periodic parameter refresh every 45 frames, not IDR markers.
 
+**Correction, from the browser side: "no random-access point to wait for" is only true of
+decoders that are allowed to start mid-GOP.** ffmpeg and VideoToolbox-as-a-library continue
+from a P-slice once they hold an SPS; WebCodecs is not allowed to. Its spec makes a delta
+chunk before any key chunk a validation error, so Chromium throws on the chunk outright and
+Safari's decoder answers `kVTVideoDecoderBadDataErr` (-12909, surfaced as `Decoder failure`).
+A browser-fed client therefore has to *supply* a random-access point, and doing so has three
+consequences measured on `live_ts.h264` (576 access units, 576 AUDs, 13 SPS/PPS pairs):
+
+- the injected IDR must come from a real encoder. A hand-written all-`I_16x16` zero-residual
+  IDR is legal H.264 and libavcodec decodes it, but Chromium and Safari both decode through
+  VideoToolbox, which rejects it: same parameter sets, same robot access units behind it,
+  only the IDR differs — hand-written 0 frames, libx264 41.
+- the stream's own SPS/PPS must follow the injected IDR immediately. A real encoder's IDR
+  brings its own parameter sets, and those describe a different bitstream (libx264 defaults
+  to High@4.1 against the robot's Main@4.1, and differ in reference and frame-number limits).
+  Robot slices fed while the foreign sets are in force are undecodable: 192 chunks fed that
+  way give 0 frames and `Decoding error`; the same chunks with the stream's own sets in front
+  of them give 174 frames, no error. Waiting for the robot's next in-band pair costs 1.8 s.
+- an AUD is the only place the stream can be spliced. Inserting mid-picture leaves the
+  picture's tail in front of nothing, and Annex-B gives the decoder no way to know: the tail
+  parses as part of the PPS in front of it, producing a 1 255-byte "PPS" of slice data. The
+  encoder writes an AUD in front of every access unit, so a splice costs at most one picture.
+- one access unit per decoder call. A picture here is 3–5 slice NALs; handing the extra
+  slices as separate units is fatal on both platform decoders — grouped 21 frames, split 0
+  frames plus `Decoding error`.
+
 All frames are distinct: 566 decoded frames, 566 unique luma hashes.
 
 Reproduce this with the tool itself — no external decoder needed:
