@@ -221,6 +221,12 @@ gimbal 400) — but two things had to be measured rather than assumed:
   `chassis_mode` as the work-mode readback.
 * `3f/20` wheel targets of 60 rpm (20 frames at 20 Hz) produced `esc.rpm` peak 88
   against an idle baseline under 20; zeroing returned it under 20.
+* **`attitude.yaw` drifts at a constant rate on a stationary robot.** 70 s with no
+  command sent and `esc.rpm` idling at ±8: yaw fell 78.6° → 4.6°, i.e. −1.25°/s,
+  linearly (78.6, 66.4, 53.9, 41.7, 29.2, 16.8, 4.6), while pitch and roll stayed
+  inside ±5°. So the yaw field is gyro-integrated without a zero-rate correction,
+  and there is no reset opcode. Fine as a relative measure over a few seconds —
+  that is exactly how the rotation test above reads it — useless as a heading.
 * Gimbal `3f/b0` relative pitch −10° @30 deg/s read back as `gimbal_pos.pitch`
   −3.4° → −13.4°, recenter returned it to −4.9°, both acked `0000` — consistent
   with the `action_id` rules above.
@@ -892,6 +898,7 @@ proves it.
 | 33 | **`velocity.vgz` is a dead field on 00.06.0521** — present in every push, `0.0` while the robot turns | confirm a rotation with `attitude.yaw` and `esc.rpm` (§2.3, VERIFIED) |
 | 34 | **`chassis_mode` does not read back `3f/19`** — `sdkCurType` stays `0` after an acked work-mode call that demonstrably enabled drive | confirm work mode by moving a wheel and reading `esc.rpm`, not by the subject (§2.3, VERIFIED) |
 | 35 | **Nothing reports LED state** — `3f/33`/`3f/55` are write-only on this protocol | the only check is your eyes; a nack-free send proves framing, not light (§2.3, VERIFIED) |
+| 36 | **`attitude.yaw` drifts at a constant rate while the robot sits still** — 70 s of no commands, no wheel rpm, and yaw fell 78.6° → 4.6° at a steady −1.25°/s (pitch/roll stayed within ±5°); there is no yaw-reset opcode in the protocol | use `attitude.yaw` as a *relative* rotation measure over seconds, never as a heading, and never home on it (§2.3, VERIFIED) |
 
 ---
 
