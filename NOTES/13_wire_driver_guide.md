@@ -460,6 +460,13 @@ are **VERIFIED** — each is confirmed by a gen-B packer *and* a sim decoder.
 * `chassis.drive_speed(x, y, z, timeout=…)`'s `timeout` is a **client-side** one-shot timer
   that sends a stop command if no newer command arrives (`chassis.py:408-414`). Nothing on
   the robot enforces it; a raw driver must send its own keepalive/stop.
+* **The latch outlives the session that set it (2026-11-29, fw 00.06.0521, gadget).** With
+  `z=90` fed at 20 Hz, the driver was SIGKILLed — no zero frame, no heartbeat, session dead.
+  A fresh session 13 s later reported `esc.rpm` ≈ −35 on all four wheels (peak 48): still
+  turning. So the 3 s heartbeat timeout tears down telemetry and SDK mode but **not** a
+  latched speed, and a driver owes an explicit zero on its own way out. The same latch is
+  why a client whose keepalive arrives slower than the driver's staleness window makes the
+  chassis twitch: speed frame, driver zero, speed frame (§10 row 38).
 
 ### 5.2 Wheel-speed mode — `0x3f/0x20` `RM_WHEEL_SPEED_SET`
 
@@ -900,6 +907,8 @@ proves it.
 | 34 | **`chassis_mode` does not read back `3f/19`** — `sdkCurType` stays `0` after an acked work-mode call that demonstrably enabled drive | confirm work mode by moving a wheel and reading `esc.rpm`, not by the subject (§2.3, VERIFIED) |
 | 35 | **Nothing reports LED state** — `3f/33`/`3f/55` are write-only on this protocol | the only check is your eyes; a nack-free send proves framing, not light (§2.3, VERIFIED) |
 | 36 | **`attitude.yaw` drifts at a constant rate while the robot sits still** — 70 s of no commands, no wheel rpm, and yaw fell 78.6° → 4.6° at a steady −1.25°/s (pitch/roll stayed within ±5°); there is no yaw-reset opcode in the protocol | use `attitude.yaw` as a *relative* rotation measure over seconds, never as a heading, and never home on it (§2.3, VERIFIED) |
+| 37 | **a latched `3f/21` outlives the session that sent it** — SIGKILL the driver mid-command (no zero frame, no heartbeat) and a fresh session 13 s later still reported `esc.rpm` ≈ −35 on all four wheels: the robot was still turning. Heartbeat teardown clears telemetry and SDK mode, not speed | zero the velocity on your own way out (signal handler / close path). "The session died" is **not** a stop (§5.1, VERIFIED) |
+| 38 | **a throttled client drives the robot in lurches** — a hidden browser tab fires its 50 ms keepalive in bursts of two or three and then not for a second, so the gateway's staleness zero lands between the client's speed frames: on the wire, three `3f/21` with `z=60.0`, a zero, three more. Headless Chromium reported `window:blur` + `visibilitychange:hidden` 50 ms after the first injected key event and its keepalive collapsed to 3 frames in 3 s | a page that cannot hold 20 Hz is not a controller: zero and refuse input while hidden, and have the gateway refuse non-zero speed after 3 staleness trips in 3 s (§5.1, VERIFIED) |
 
 ---
 
@@ -989,6 +998,7 @@ stale frame cannot survive an edit.
 | `velocity` reports the chassis yaw rate | **FALSIFIED on 00.06.0521** | `vgz` is `0.0` in every push of a burst that moved `attitude.yaw` 105° and peaked `esc.rpm` at 110; the other five fields are present (§2.3) |
 | `chassis_mode` reads back the work mode you set | **FALSIFIED on 00.06.0521** | `{misCurType: 0, sdkCurType: 0}` after an acked `3f/19 = 1` that demonstrably enabled drive (§2.3) |
 | any subject reports LED state | **FALSIFIED on 00.06.0521** | `3f/33` / `3f/55` accepted, no nack, and no subject carries it — visibility is the only check (§2.3) |
+| the session dying stops a latched speed | **FALSIFIED on 00.06.0521** | SIGKILL mid-`3f/21`: a fresh session 13 s later still reported the wheels turning (`esc.rpm` ≈ −35 all four, peak 48). Heartbeat teardown is not a stop — zero it yourself (§5.1) |
 | real firmware checks crc16 | **GUESS** | nothing observed either way |
 | video/audio endpoint behaviour on hardware | **INFERENCE** | gen-B only |
 | which subjects real firmware publishes, at what rate, with which units | **INFERENCE** | gen-B constants and sim defaults only; the sim's dummy and uninitialised fields say nothing about hardware |
