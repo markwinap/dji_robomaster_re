@@ -233,7 +233,8 @@ gimbal 400) — but two things had to be measured rather than assumed:
 * **LED state is nowhere on the wire.** `3f/33` (six components, effects steady /
   breath / scroll) and `3f/55` gun LED were accepted and never nacked, and no
   subject reports LED state, so "no nack" is the strongest claim this protocol
-  offers for an LED.
+  offers for an LED. **Not visually confirmed** — nobody was watching the robot
+  during that run, so "the LEDs actually lit" is still unverified on this path.
 
 Video is **not** available on this channel — the gadget also offers `rndis`, which
 would give an IP link on Linux (macOS ships no RNDIS driver), but the camera stream
