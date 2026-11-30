@@ -201,6 +201,34 @@ gimbal task on, and completion is reported out-of-band as `3f/b1`.
 Body sizes confirmed against §14's table: attitude 12, gimbal_pos 9, esc 36,
 battery 10, tof 20, velocity 24, position 12, imu 24.
 
+**Actuation over the gadget, command by command (2026-11-29, fw 00.06.0521, STA,
+host `192.168.1.54` → `/dev/cu.usbmodem1405` 230400 8N1).** Everything §2.1 proved
+on the bus also works on the cable, with the same receiver bytes (chassis 306,
+gimbal 400) — but two things had to be measured rather than assumed:
+
+* **`3f/19` chassis work mode is required here too.** A session with `48/01` →
+  `3f/d1 = 1` and no `3f/19` accepted a 25 deg/s `3f/21` burst and moved nothing:
+  `esc.rpm` stayed under 20, `attitude.yaw` unchanged. After `3f/19 = 1` (receiver
+  306, ack `00`) the same frame turned the robot. The assumption that `3f/46`
+  covers it — true of DJI's client, which never sends `3f/19` over the network
+  path — does not hold on the gadget.
+* **Two telemetry fields cannot confirm chassis motion.** `velocity.vgz` is
+  published at 10 Hz with all six fields present and reports **`0.0` throughout a
+  burst that moved `attitude.yaw` −14.1° → 91.1°** with `esc.rpm` peaking at 110
+  (24 × `3f/21` z=90 deg/s at 20 Hz). And `chassis_mode` still reads
+  `{misCurType: 0, sdkCurType: 0}` after a successful `3f/19`. So: prove motion
+  with `esc.rpm` + `attitude.yaw`, never with `velocity`, and never treat
+  `chassis_mode` as the work-mode readback.
+* `3f/20` wheel targets of 60 rpm (20 frames at 20 Hz) produced `esc.rpm` peak 88
+  against an idle baseline under 20; zeroing returned it under 20.
+* Gimbal `3f/b0` relative pitch −10° @30 deg/s read back as `gimbal_pos.pitch`
+  −3.4° → −13.4°, recenter returned it to −4.9°, both acked `0000` — consistent
+  with the `action_id` rules above.
+* **LED state is nowhere on the wire.** `3f/33` (six components, effects steady /
+  breath / scroll) and `3f/55` gun LED were accepted and never nacked, and no
+  subject reports LED state, so "no nack" is the strongest claim this protocol
+  offers for an LED.
+
 Video is **not** available on this channel — the gadget also offers `rndis`, which
 would give an IP link on Linux (macOS ships no RNDIS driver), but the camera stream
 is not DUML and the robot still binds no SDK media port (§2.2). Full evidence in
@@ -387,6 +415,8 @@ be refused by hardware.
 Three different commands, three different control modes. All three require SDK mode (§4
 step 4) **and** the chassis in SDK work mode — `0x3f/0x19` payload `u8 1` to receiver 306
 (`rm_ctrl.py:355`; VERIFIED on hardware: without it the commands are silently ignored).
+That prerequisite holds on **both** hardware paths — bus and USB gadget (§2.3) — even
+though DJI's own client never sends `3f/19` and `3f/46` looks like it should cover it.
 Over the raw bus they must also carry receiver **306**, not 900 (§2.1). Payload layouts
 are **VERIFIED** — each is confirmed by a gen-B packer *and* a sim decoder.
 
@@ -405,6 +435,10 @@ are **VERIFIED** — each is confirmed by a gen-B packer *and* a sim decoder.
 * `z` is **degrees per second**. `CHASSIS_SPD_Z_CHECKER` is `±600` (`util.py:142`) and the
   sim's field comment says `[-600,600] theta-velocity degrees/s`
   (`rmsim/include/command_messages.hpp:585`). Sending rad/s gives a robot that barely turns.
+* **Do not verify `z` with the `velocity` subject.** On 00.06.0521 `vgz` reads `0.0` in
+  every push of a burst that turned the robot 105° (`attitude.yaw`) with `esc.rpm`
+  peaking at 110 — the field is published and dead. Use `attitude.yaw` + `esc.rpm`
+  (§2.3, VERIFIED).
 * The sim internally negates `y` and `z` when applying the twist
   (`command_messages.hpp:604`) — that is its ROS-style internal frame, not a wire difference.
 * gen-B declares this proto `_cmdtype = DUSS_MB_TYPE_PUSH` (`protocol.py:1502`), so
@@ -855,6 +889,9 @@ proves it.
 | 30 | **`action_id` is a task handle, not padding** — on hardware, reusing one the FC still holds open acks `0000` and moves nothing, while `3f/b1` keeps reporting the old task at `percent≈97 state=0` | increment `action_id` on every `3f/b0`/`3f/b2`/`3f/25`, and send the previous one with `action_ctrl = 1` if you need to take control back (VERIFIED, §2.3) |
 | 31 | **`3f/b2` latches `gimbal_pos` flags bit 2** (`return_center`, body byte 7 → `0x04`) and `04/0d`/`04/4c` do not clear it | clear it with `3f/b2` at `action_ctrl = 1`; read the flag byte as state, not as noise (§2.3) |
 | 32 | **`3f/b1` is not a reliable success signal on the USB CDC channel** — a verified successful move produced none, a wedged one streamed them | close the loop on `gimbal_pos` telemetry instead (§2.3) |
+| 33 | **`velocity.vgz` is a dead field on 00.06.0521** — present in every push, `0.0` while the robot turns | confirm a rotation with `attitude.yaw` and `esc.rpm` (§2.3, VERIFIED) |
+| 34 | **`chassis_mode` does not read back `3f/19`** — `sdkCurType` stays `0` after an acked work-mode call that demonstrably enabled drive | confirm work mode by moving a wheel and reading `esc.rpm`, not by the subject (§2.3, VERIFIED) |
+| 35 | **Nothing reports LED state** — `3f/33`/`3f/55` are write-only on this protocol | the only check is your eyes; a nack-free send proves framing, not light (§2.3, VERIFIED) |
 
 ---
 
@@ -940,7 +977,10 @@ stale frame cannot survive an edit.
 | **the network handshake sequence end-to-end** | **INFERENCE** | gen-B source only; never observed on the wire |
 | port 20020 is the real robot's command port | **FALSIFIED on 00.06.0521** | live sweep: 20020/30030 closed, and `dji.json` has **no route item** for either, so `rm_sdk_proxy`'s `find route item (prot, port)` can never succeed (`16_route_table.md` §16.4). 20212 is closed too |
 | TCP transport path | **INFERENCE** | gen-B only; the sim cannot serve it |
-| actuation needs SDK/work mode set first | **VERIFIED on hardware** | `3f/19` work-mode call is a prerequisite on the bus path, and the **receiver byte is the FC dispatcher** (chassis `0x21`→306, gimbal `0xb0`→400, gun `0x51`→2300); wrong receiver → ack `e0` `INVALID_CMD` (§2.1, §16.5) |
+| actuation needs SDK/work mode set first | **VERIFIED on hardware** | `3f/19` work-mode call is a prerequisite on **both** hardware paths — bus (§2.1) and USB gadget (§2.3, where `3f/46` does *not* cover it) — and the **receiver byte is the FC dispatcher** (chassis `0x21`→306, gimbal `0xb0`→400, gun `0x51`→2300); wrong receiver → ack `e0` `INVALID_CMD` (§2.1, §16.5) |
+| `velocity` reports the chassis yaw rate | **FALSIFIED on 00.06.0521** | `vgz` is `0.0` in every push of a burst that moved `attitude.yaw` 105° and peaked `esc.rpm` at 110; the other five fields are present (§2.3) |
+| `chassis_mode` reads back the work mode you set | **FALSIFIED on 00.06.0521** | `{misCurType: 0, sdkCurType: 0}` after an acked `3f/19 = 1` that demonstrably enabled drive (§2.3) |
+| any subject reports LED state | **FALSIFIED on 00.06.0521** | `3f/33` / `3f/55` accepted, no nack, and no subject carries it — visibility is the only check (§2.3) |
 | real firmware checks crc16 | **GUESS** | nothing observed either way |
 | video/audio endpoint behaviour on hardware | **INFERENCE** | gen-B only |
 | which subjects real firmware publishes, at what rate, with which units | **INFERENCE** | gen-B constants and sim defaults only; the sim's dummy and uninitialised fields say nothing about hardware |
