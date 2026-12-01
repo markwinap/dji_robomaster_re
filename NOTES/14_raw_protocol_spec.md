@@ -696,13 +696,13 @@ phone `192.168.2.20` → robot AP `192.168.2.1`. Analysis:
 Everything else app→robot is a connect-time burst of `40/*` on type 5: `40/00` + `40/3f` to the
 media host `0x28`, `40/48` to `0x09` (telemetry subscribe, including a 48-byte uuid list
 `0302010000059f22626809000200…`), `40/02` to `0x01`, `40/07` to `0x07`, `40/3f` to `0xa9`/`0xc9`.
-Robot→app is `40/48` telemetry on type 1 at **10.3 Hz** (12-byte and 63-byte variants), `00/02`
+Robot→app is `40/48` telemetry on type 1 at **10.3 Hz** (12-byte and 62-byte variants), `00/02`
 at 4.9 Hz, `00/3f` from `0xa9` at 4.4 Hz, `00/07` from `0x07` at 1 Hz, and 19 517 type-2 video
 packets.
 
 **The negative result, and it is the important one.** The app never sent stick data in this
 capture. Every `00/01` payload is identical, and the robot's own telemetry confirms it was
-still: the 63-byte `40/48` variant carries float32 gyro/accel triples that stay in the
+still: the 62-byte `40/48` variant carries float32 position/velocity triples that stay in the
 ±0.008 band for the entire window (`237d3abc 94e53800 00000000` at t=17.9,
 `9bb37d3a ed6eb938 00000000` at t=40.8). So the actuation frame is **still unobserved**, and
 `--inventory` is what proves it: after this capture the only app→robot shape at stick rate is
@@ -757,11 +757,19 @@ packets in 314 KB instead of 365 MB for the same session.
 A second 596 s capture (`-c`-less, 328 624 sw_v2 packets) looked like a fresh app session and was
 **also** connected-but-idle: 6569 `00/01` frames at 11.0 Hz, payload byte-identical across all of
 them, and 596 `00/3f` frames at 1.0 Hz. The tell is not the app side — it is the robot's own
-telemetry. The 63-byte `40/48` payload carries three float32 triples at offsets
-`27/31/35`, `39/43/47`, `51/55/59` (not 4-byte aligned against the payload start, which is why a
+telemetry. The 62-byte `40/48` payload carries three float32 triples at offsets
+`26/30/34`, `38/42/46`, `50/54/58` (not 4-byte aligned against the payload start, which is why a
 naive float scan returns denormal garbage and reads as "the robot is moving"): a still robot
 keeps every one inside ~0.01 for the whole capture. Both captures give the same statistics to
 three decimals — `max` 0.0086 vs 0.0081 at offset 27 — so neither contains driving.
+
+**Retraction of the offset table, 2026-12-01.** This section originally listed
+`27/31/35`, `39/43/47`, `51/55/59`, and every downstream tool copied it. Those numbers were
+measured against the **old 10-byte v2 header**, which counted the cmd_id as payload byte 0; the
+header is 11 bytes (§1.3), so the correct table is exactly one byte earlier. The measurements
+themselves stand — the same frames, the same statistics, just a different base — but the offsets
+as printed now read 1e16-scale garbage, which would make the gate report motion in an idle
+capture instead of refusing. §1.10 names the fields: `ns_pos` at 26, `ns_vel` at 38 and 50.
 
 `tools/sw_v2_client.py --motion <pcap>` computes exactly that and prints a verdict, and
 `tools/drive_capture.sh` is now the one-command path: it checks free space, captures with the
@@ -897,13 +905,14 @@ session for camera + telemetry + actuation — no second link, and no SDK servic
 
 **Telemetry caveat that cost a false "MOVED" (VERIFIED).** The §1.8 float triples read as
 absolute magnitudes are not motion indicators on their own: a **tilted but still** robot sits at a
-constant ~0.817 at offset 31, inside the "driving" band. Only offsets **27, 31, 39, 43, 51, 55**
-separate idle from driving (offset 30 is not a float — it decodes to 1e38-scale garbage), and the
-right statistic is the **spread within a window**, not the peak. `drive()` now prints per-phase
-spread and the telemetry sample count, and judges only the translation pair 27/31: the rotation set
-keeps drifting for seconds after the robot stops, so it reports `(rot …)` but never a verdict.
-Offsets 35 and 47 read exactly `0.0` always, and no field in any robot→app shape tracks ch4 with a
-sign flip — **there is no gimbal-angle feedback on this transport**.
+constant ~0.817 at offset 30 (old base: 31), inside the "driving" band. Only offsets
+**26, 30, 38, 42, 50, 54** separate idle from driving, and the right statistic is the **spread
+within a window**, not the peak. `drive()` now prints per-phase spread and the telemetry sample
+count, and judges only the position pair 26/30: the velocity set keeps drifting for seconds after
+the robot stops, so it reports `(vel …)` but never a verdict. Offsets 34, 46 and 58 read exactly
+`0.0` in every frame of every capture — that is the structural signature that pins the alignment
+(§1.10) — and no field in any robot→app shape tracks ch4 with a sign flip, so **there is no
+gimbal-angle feedback on this transport**, only chassis position and velocity.
 
 **Tooling.** `tools/sw_v2_client.py` gained `build_stick_payload()` / `parse_stick_payload()` /
 `stick_mask()`, `--stick-decode <pcap>` (round-trips every captured frame: **6131/6131, zero
@@ -1068,6 +1077,17 @@ Two limits to respect: the push is **1 Hz**, because that is the `freq` the subs
 a 2 s drive phase yields about two samples — use it to confirm motion happened, not to servo. And the
 11-byte `48/08` push at ~9.7 Hz (`msg_id 0x0a`) is a different subscription whose content is **not
 decoded and not characterised**; do not assume it is a heartbeat.
+
+**The motion gate had to be retuned, and it caught a new false positive (VERIFIED).** With the
+offsets corrected, `--motion` now reads named fields instead of anonymous floats, and it judges
+**spread across the window** rather than magnitude. That change is not cosmetic: `app_drive.pcap`
+holds a constant position offset (pos.x 0.136 m, pos.y 0.064 m) whose spread across all 28 samples
+is 0.0002, so the old magnitude rule printed `MOVED` for a robot that never moved, while
+`app_all.pcap` shows a genuine 2.31 m position spread and 1.89 m/s velocity spread over its 65
+samples. The gate now prints `ambiguous` for the first and `MOVED` for the second, and warns if
+34/46/58 ever stop being exactly zero — that all-zero triple is the alignment canary, so if it
+breaks the table is wrong, not the robot. `--stick-calib` prints per-field Δ and spread and refuses
+to be trusted under 3 samples per phase.
 
 ---
 
@@ -1654,9 +1674,9 @@ burst is not required. **Bit 85 is the fire button** (155 app frames in 9 runs a
 the **total** frame length, byte 3 is a **crc8** over bytes 0..2, and cmd_type/cmd_set/cmd_id are
 three separate bytes — verified against 4199/4199 frames of a real app session, and the reason the
 older `TT/SS` shorthand in this note hides the command id. Live channel map: **ch1 forward, ch0
-strafe-left, ch6 yaw-clockwise, ch4 gimbal-up**,
-at ±660, cross-checked against telemetry offsets 27/31. One 10607 session carries all three —
-actuation, telemetry and 720p video — because a stick frame is also the flow-control ack.
+strafe-left, ch6 yaw-clockwise, ch4 gimbal-up**, at ±660, cross-checked against telemetry position
+offsets 26/30 (§1.10). One 10607 session carries all three — actuation, telemetry and 720p video —
+because a stick frame is also the flow-control ack.
 **Still unmeasured on that path:** the stick *gain* — no field reports the speed hdvt wanted, so
 both downstream ports state full authority (±660 = 3.5 m/s / 600 deg/s) as a configurable
 convention, not a calibration — and ch2/ch3/ch5, which the app never deflects in any capture we

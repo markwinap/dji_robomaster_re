@@ -222,8 +222,9 @@ Steps, now closed:
         constant mask 3 drives every channel. **The connect-time `40/*` burst is not required** — it
         only subscribes telemetry, which is why an earlier burst-less run
         looked flat. Map, at ±660: **ch1 forward, ch0 strafe-left, ch6 yaw-clockwise, ch4
-        gimbal-up**, cross-checked against telemetry offsets 27 (ch0) and 31 (ch1) and against ch4
-        leaving the whole body IMU flat. Write-up and the gate table: `14_raw_protocol_spec.md` §1.9.
+        gimbal-up**, cross-checked against telemetry position offsets 26 (ch0) and 30 (ch1) and
+        against ch4 leaving the whole body telemetry flat. Write-up and the gate table:
+        `14_raw_protocol_spec.md` §1.9.
  * [x] **Stop inferring the command set — extract it from the APK and fix the v2 header.** **Done
         2026-12-01.** Two things came out of the official RoboMaster app (`android_apk/`, protocol
         layer is `lib/arm64-v8a/libunitybridge.so`, not `classes.dex`/`libil2cpp.so`) plus the
@@ -511,10 +512,13 @@ left below is calibration, channel coverage and ports, not getting a door open.
       maxima) as a documented convention, not a calibration. That gap is now **measurable** — the
       `48/08` push carries `ns_vel` (ground velocity x/y, m/s) and `ns_pos` (m) at 1 Hz on 10607
       alone, no SDK link and no patched `dji.json` (`14_raw_protocol_spec.md` §1.10). So: drive at a
-      fixed travel, read m/s. `tools/sw_v2_client.py --manage --stick-calib` prints the `40/48`
-      spread per phase; extend it to decode payload offsets 26..58 into position and velocity
-      instead of a raw spread, and hold each phase **≥4 s** — at 1 Hz a 2 s phase is ~2 samples.
-      Keep travel at 0.25 (±165): full ±660 crosses 2 m of clear floor in well under a second. Feed
+      fixed travel, read m/s. Both harnesses print it now: `tools/sw_v2_client.py --manage
+      --stick-calib` prints per-field delta and spread for position and velocity, and
+      `robomaster_web`'s `npm run live:stick` prints position delta and peak |v| per phase, so the
+      measurement is one run away. Hold each phase **≥4 s**: at 1 Hz a 2 s phase is ~2 samples,
+      and the tool warns under 3. Keep travel at 0.25 (±165): full ±660 crosses 2 m of clear
+      floor in well under a second. Judge by position delta, not velocity peak — velocity keeps
+      drifting after a stop. Feed
       the result back as the `--swv2-stick-scale[-z]` defaults and record the numbers in
       `14_raw_protocol_spec.md` §1.9.
 * [ ] **Ping before you debug.** A dead-looking robot is usually a link, not a protocol: on

@@ -840,25 +840,40 @@ def inventory(pcap: str) -> int:
 
 
 # ------------------------------------------------------ motion gate for a capture
-# The 63-byte `40/48` telemetry payload carries three float32 triples.  Their exact
-# meaning is not pinned down, but their *behaviour* is: a robot sitting still keeps
-# every one of them inside ~0.01 for the whole capture, and a robot being driven does
-# not.  That makes them a cheap, independent check on whether a capture actually
-# contains driving -- which matters, because two captures in a row looked like app
-# sessions and turned out to be app-connected-but-idle (NOTES/14 §1.7).
-TELEMETRY_FLOATS = (27, 31, 35, 39, 43, 47, 51, 55, 59)
+# The 62-byte `40/48` telemetry payload carries three float32 triples.  They are now
+# named: the push is the on-robot SDK's own gimbal+chassis subscription, so the
+# records sit in subscription order and give ns_pos at 26 and ns_vel at 38 and 50
+# (NOTES/14 §1.10).  Their *behaviour* is what made them useful first: a robot
+# sitting still keeps every one of them inside ~0.01 for the whole capture, and a
+# robot being driven does not.  That makes them a cheap, independent check on
+# whether a capture actually contains driving -- which matters, because two captures
+# in a row looked like app sessions and turned out to be app-connected-but-idle
+# (NOTES/14 §1.7).
+#
+# The offsets here used to read 27/31/35/... -- one byte late, because the cmd_id was
+# counted as payload byte 0.  That was not a cosmetic error: the late table decodes
+# to 1e16-scale garbage, which would have made this gate report motion in an idle
+# capture instead of refusing.  The zero components (34/46/58) are the structural
+# signature that pins the alignment.
+TELEMETRY_FLOATS = (26, 30, 34, 38, 42, 46, 50, 54, 58)
+TELEMETRY_PAYLOAD_LEN = 62
 MOTION_FLOOR = 0.05
 # The 40/48 floats that actually separate idle from driving, measured on drive3.pcap
-# (idle spread < 0.002, driving swings to +-0.8): offsets 27, 31, 39, 43, 51, 55.
-# Offset 30 is not a float -- it decodes to 1e38-scale garbage.  These read as
-# accelerometer/gyro-ish, so a tilted-but-still robot sits at a constant ~0.8:
+# (idle spread < 0.002, driving swings to +-0.8): position 26/30 and velocity
+# 38/42/50/54.  The third component of each triple reads exactly 0.0.  These are an
+# odometry-style estimate, so a tilted-but-still robot can sit at a constant value:
 # judge motion by the **spread inside a phase**, never by absolute magnitude.
-MOTION_FIELDS = (27, 31, 39, 43, 51, 55)
-# Live calibration (NOTES/14 §1.9) says which is which: offset 27 tracks one
-# translation stick axis and 31 the other, 39/43/51/55 are the rotation set, and
-# 35/47 read exactly 0.0 always.  A gimbal-only command moves none of them.
-TRANSLATION_FIELDS = (27, 31)
-ROTATION_FIELDS = (39, 43, 51, 55)
+MOTION_FIELDS = (26, 30, 38, 42, 50, 54)
+# Live calibration (NOTES/14 §1.9, re-measured on axis_map2.pcap with these offsets)
+# says which is which: position x tracks ch0, position y tracks ch1, the velocity set
+# responds to ch6 while position stays flat, and a gimbal-only command (ch4) moves
+# none of them.
+POSITION_FIELDS = (26, 30)
+VELOCITY_FIELDS = (38, 42, 50, 54)
+# Names for the printed tables, from the SDK's own subject records (NOTES/14 §1.10).
+FIELD_LABELS = {26: "pos.x", 30: "pos.y", 34: "pos.z",
+                38: "vgnd.x", 42: "vgnd.y", 46: "vgnd.z",
+                50: "vbody.x", 54: "vbody.y", 58: "vbody.z"}
 
 
 def motion(pcap: str) -> int:
@@ -869,7 +884,7 @@ def motion(pcap: str) -> int:
     to have moved.
     """
     per: dict[int, list[float]] = {o: [] for o in TELEMETRY_FLOATS}
-    n63 = 0
+    ntel = 0
     for ts, sport, dport, raw in iter_datagrams(pcap):
         if sport != 10607:                      # robot -> app, whatever port the client bound
             continue
@@ -882,28 +897,51 @@ def motion(pcap: str) -> int:
             if (fr["cmd_type"], fr["cmd_set"]) != (CMD_TYPE_REQ_ACK, 0x48):
                 continue
             p = fr["payload"]
-            if len(p) != 63:
+            if len(p) != TELEMETRY_PAYLOAD_LEN:
                 continue
-            n63 += 1
+            ntel += 1
             for o in TELEMETRY_FLOATS:
                 per[o].append(struct.unpack_from("<f", p, o)[0])
-    if not n63:
-        print("no 63-byte 40/48 telemetry frames — cannot judge motion "
+    if not ntel:
+        print(f"no {TELEMETRY_PAYLOAD_LEN}-byte 40/48 telemetry frames — cannot judge motion "
               "(capture the robot->app direction, and note --inventory needs the "
               "full packet, so use -s 0)")
         return 1
-    print(f"63-byte 40/48 telemetry frames: {n63}")
+    print(f"{TELEMETRY_PAYLOAD_LEN}-byte 40/48 telemetry frames: {ntel}")
+    # Structural alignment check: the third component of each vector is exactly 0.0
+    # in every frame of every capture, which is what pins the offset table.  If this
+    # ever stops holding, the table is wrong, not the robot.
+    for o in (34, 46, 58):
+        v = per[o]
+        if any(x != 0.0 for x in v):
+            print(f"  WARNING off {o} ({FIELD_LABELS[o]}) is not all-zero "
+                  f"— offset table no longer matches this capture")
     moved = 0
+    spread = {}
     for o in TELEMETRY_FLOATS:
         v = per[o]
         a = [abs(x) for x in v]
+        spread[o] = max(v) - min(v)
         hits = sum(1 for x in a if x > MOTION_FLOOR)
         moved = max(moved, hits)
-        print(f"  off {o:>3}  max={max(a):8.4f}  mean={sum(a)/len(a):8.5f}  "
-              f"n>|{MOTION_FLOOR}|={hits:>5}/{len(a)}")
-    if moved:
-        print(f"\nVERDICT: robot MOVED — {moved} samples exceed {MOTION_FLOOR}")
+        print(f"  off {o:>3} {FIELD_LABELS[o]:<7}  max={max(a):8.4f}  "
+              f"spread={spread[o]:8.4f}  n>|{MOTION_FLOOR}|={hits:>5}/{len(a)}")
+    # Judge by spread, not magnitude.  Position is an odometry-style estimate that
+    # wanders while the robot sits still (§6.8: a tilted-but-still robot held a
+    # constant 0.817), so a large |value| with a flat window is not driving.
+    pos_spread = max(spread[o] for o in POSITION_FIELDS)
+    vel_spread = max(spread[o] for o in VELOCITY_FIELDS)
+    print(f"\nsamples: {ntel} at the 1 Hz the subscription asks for, so this window "
+          f"spans roughly {ntel:g} s")
+    if pos_spread > MOTION_FLOOR or vel_spread > MOTION_FLOOR:
+        print(f"\nVERDICT: robot MOVED — position spread {pos_spread:.3f} m, "
+              f"velocity spread {vel_spread:.3f} m/s (floor {MOTION_FLOOR})")
         return 0
+    if moved:
+        print(f"\nVERDICT: ambiguous — {moved} samples exceed {MOTION_FLOOR} in "
+              f"magnitude but nothing moved by more than {MOTION_FLOOR} across the "
+              "window.  A constant offset is not motion; treat this capture as idle.")
+        return 1
     print("\nVERDICT: robot was STILL — every float stayed inside "
           f"{MOTION_FLOOR}, so this capture contains no driving. Re-capture with "
           "the sticks actually deflected.")
@@ -1594,10 +1632,10 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
                         continue
                     rx[(fr["cmd_type"], fr["cmd_set"], fr["cmd_id"])] += 1
                     if (fr["cmd_type"], fr["cmd_set"]) == (CMD_TYPE_REQ_ACK, 0x48) \
-                            and len(fr["payload"]) == 63:
+                            and len(fr["payload"]) == TELEMETRY_PAYLOAD_LEN:
                         ntel += 1
-                        for i, off in enumerate(MOTION_FIELDS):
-                            vals[i].append(
+                        for k, off in enumerate(MOTION_FIELDS):
+                            vals[k].append(
                                 struct.unpack_from("<f", fr["payload"], off)[0])
             nxt += 1.0 / hz
             delay = nxt - time.time()
@@ -1605,18 +1643,26 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
                 nxt = time.time()
                 delay = 0.0
             time.sleep(delay)
-        # Spread, not magnitude: a tilted robot sits at a constant 0.8 and a level
+        # Spread, not magnitude: a tilted robot sits at a constant value and a level
         # one at 0.0, and neither is moving.  Motion is the value *changing*.
         spread = [(max(v) - min(v)) if len(v) > 1 else 0.0 for v in vals]
-        # Only the translation pair is a trustworthy verdict.  Measured live, offsets
-        # 27/31 stay under 0.03 at neutral and reach 0.7-1.2 under a stick command,
-        # while the rotation set keeps drifting for seconds after the robot stops.
-        trans = max(spread[:2])
-        rot = max(spread[2:])
-        print(f"[{time.time()-t0:6.2f}s]   telemetry x{ntel:3d} spread "
-              + " ".join(f"{v:6.3f}" for v in spread)
-              + f"   {'DRIVE' if trans > MOTION_FLOOR else 'still'}"
-              + (f"  (rot {rot:.2f})" if rot > MOTION_FLOOR else ""))
+        # Position is the trustworthy verdict.  Measured live, pos.x/pos.y stay under
+        # 0.03 at neutral and move 0.4-0.9 m under a stick command, while the velocity
+        # set keeps drifting for seconds after the robot stops.  And the push arrives
+        # at the 1 Hz the subscription asks for (NOTES/14 §1.10), so a short phase
+        # holds only a sample or two — hold each phase >=4 s to measure anything.
+        pos = max(spread[:2])
+        vel = max(spread[2:])
+        delta = [(v[-1] - v[0]) if len(v) > 1 else 0.0 for v in vals]
+        print(f"[{time.time()-t0:6.2f}s]   telemetry x{ntel:3d}  "
+              + "  ".join(f"{FIELD_LABELS[off]} d{delta[i]:+6.2f} "
+                          f"spread {spread[i]:5.2f}"
+                          for i, off in enumerate(MOTION_FIELDS))
+              + f"   {'DRIVE' if pos > MOTION_FLOOR else 'still'}"
+              + (f"  (vel {vel:.2f})" if vel > MOTION_FLOOR else ""))
+        if 0 < ntel < 3:
+            print("           note: fewer than 3 telemetry samples in this phase — the "
+                  "push is 1 Hz, so hold phases >=4 s before trusting a number here")
     el = time.time() - t0
     print(f"\n{sent} stick frames in {el:.1f}s = {sent/el:.1f} Hz")
     print("robot replies: " + (", ".join(
