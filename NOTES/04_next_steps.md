@@ -470,6 +470,13 @@ left below is calibration, channel coverage and ports, not getting a door open.
       deflected at a time under mask 3 and watch the `40/48` shooter fields plus whether the wheel
       spins. Worth doing before anyone wires a fire button to the stick path — today both ports
       carry only drive, chassis yaw and gimbal pitch.
+* [ ] **What happens when the DJI app and our client both stream `00/01`?** hdvt holds **one**
+      stick state, so with two sources the last frame wins — but it is not known whether the mask
+      limits which group a frame may overwrite or only which group hdvt reads. In particular, does
+      our mask-0 idle frame clear the app's stick, or leave it live? This is a safety question, not
+      a curiosity: it decides whether opening the official app mid-session can fight a gateway
+      drive command. Probe: drive with the gateway, open the app's joystick, watch `40/48`
+      translation spread and which client's axis wins, then swap.
 * [ ] **Drive the robot from the 3DS over 10607.** The C port (`robomaster_3ds`: `src/swv2.{h,c}`,
       `src/swlink.{h,c}`) builds and its host tests pass against the same golden vectors as the
       TypeScript codec, but the 3DSX has never been run against hardware — the handheld's WiFi and

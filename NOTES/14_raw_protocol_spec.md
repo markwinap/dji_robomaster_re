@@ -841,9 +841,12 @@ codec by generated golden vectors (`robomaster_web`: `packages/core/test/gen_gol
 those if the codec here ever changes. Four rules that are *policy*, not wire format, and where a
 port may legitimately differ:
 
-- **Always send mask 3.** A port that derives the mask from its own offsets (as `stick_mask()` does
-  for probes) works, but then two clients with different sticks engaged fight each other. Mask 3
-  makes every channel live and removes the question.
+- **Mask: send 3 while driving, 0 at rest.** The app's idle constant is mask 0 with every channel
+  centred, and both ports reproduce that at rest. While driving, `robomaster_web` always sends mask
+  3; `robomaster_3ds` derives it from its own offsets (`stick_mask_of()`). Both work — the gate
+  table says ch0/ch1 need bit0 and ch4/ch6 need bit1 — but **mask 3 is the configuration actually
+  driven on hardware** ("a constant mask 3 drives every channel", above), so treat a derived mask as
+  the less-tested path, and note it also makes the client's mask depend on its own deadzone.
 - **Clamp, do not wrap.** This tool's `build_stick_payload()` masks to 11 bits, so an out-of-range
   offset silently reappears with the wrong sign (`{1: 2000}` → ch1 = −48). Both ports clamp to
   ±660 instead. The divergence is deliberate and pinned by a test, not a bug to reconcile.
@@ -855,6 +858,12 @@ port may legitimately differ:
   worth knowing: the ack rate is the encoder's throttle (§1.4.1), so driving raises the video
   bitrate. The gateway keeps its timer acks running anyway so its ack-rate flag stays meaningful,
   and the effective cadence while driving is `ackHz + stickHz`.
+
+**Untested, and it matters for safety: two stick sources at once.** hdvt has one stick state, so if
+the DJI app and a third-party client both stream `00/01`, the last frame wins — but whether the
+mask limits what a frame may overwrite, or only which group hdvt reads, has not been probed. A
+mask-0 idle frame from a client that is *not* driving may leave the app's stick live, or may clear
+it; nobody knows. Before driving with the app open on the same robot, settle this (§8).
 
 ---
 
