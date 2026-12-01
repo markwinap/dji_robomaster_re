@@ -190,10 +190,64 @@ Steps, now closed:
       static, so announcements, not telemetry. The `1d f8` family from `0x01` is the app's own
       encrypted side channel: 1 985 frames in the app capture, **zero in any of our sessions**.
       It is orthogonal to the camera path and a third party never needs it.
+* [x] **Why third-party `3f` frames are silent on 10607.** Settled statically: the whole 10607
+       service is `dji_sw_uav`, 8 real functions, **zero command handling** — it builds its route
+       table from the same `dji.json` (`duss_mb_create_route_table`), joins the duss bus as a
+       client, and only bridges bytes between 10607 and local UDP 10000–10003. The socket itself
+       is created on demand by `SW_Pro_Uav_Entry_Start(entry, 0x296f, 1, 1)` after a `01` byte on
+       local UDP 10000, which is why `dji.network_service 0` kills 10607 and SSH together. So a
+       `3f` frame is *routed*, not rejected — and our probes aimed at `0x09` (`dji_hdvt_uav`),
+       while actuation receivers are chassis `0x21` / gimbal `0xb0` / gun `0x51`. Also found:
+       hdvt's own control modules (`stickCtrl`/`gimbalCtrl`/`chassisCtrl`/`gunCtrl`) and its
+       11-byte SBUS-style stick frame (`FUN_0001fb74`). Details in
+       [`14_raw_protocol_spec.md`](14_raw_protocol_spec.md) §1.5–§1.6.
+* [x] **Capture the official app *driving* the robot on 10607 — the one missing artifact.**
+        **Found.** The third attempt passed the motion gate (`drive3.pcap`, 40 000 packets,
+        271.3 s, 236/262 samples above the floor) and the actuation frame was in it all along: it
+        **is** `00/01`, whose idle payload is just the all-centre stick set. Layout, channel
+        pairs, travel and the byte-1 engaged-stick mask are decoded, and the codec round-trips
+        **6131/6131** captured frames byte-for-byte. The §1.7 reading of `00/01` as a
+        keepalive is retracted. Full write-up: `14_raw_protocol_spec.md` §1.9.
+* [x] **Confirm the mask gates actuation, and pin the axis mapping.** **Driven, and it moves.**
+        Re-running `--stick-demo` with the mask derived from the offsets made the robot roll and the
+        gimbal swing. Six forced-mask runs, each judged by telemetry spread rather than by eyes,
+        show the mask **selects which channel group hdvt reads**: ch1 with mask 0 is dead
+        (translation spread 0.000-0.020), ch1 with mask 2 is dead, ch6 with mask 1 is dead, and a
+        constant mask 3 drives every channel. **Bit 93 and the connect-time `40/*` burst are not
+        required** — the burst only subscribes telemetry, which is why an earlier burst-less run
+        looked flat. Map, at ±660: **ch1 forward, ch0 strafe-left, ch6 yaw-clockwise, ch4
+        gimbal-up**, cross-checked against telemetry offsets 27 (ch0) and 31 (ch1) and against ch4
+        leaving the whole body IMU flat. Write-up and the gate table: `14_raw_protocol_spec.md` §1.9.
+* [ ] **Put `sw_v2` control in the gateway so control + telemetry + video all ride 10607.**
+        Everything needed is now VERIFIED: manage handshake, `00/01` stick frame at 50 Hz with
+        `mask=3`, and the channel map. Add a control link beside `SwV2MediaLink`
+        (`packages/gateway/src/swv2.ts`) that keeps the session alive and streams `00/01`, and move
+        the DUML v2 codec into core so the web API's forward/strafe/yaw/pitch map straight onto
+        ch1/ch0/ch6/ch4. Stock firmware, nothing installed on the robot, and the official app can
+        still be opened afterwards.
+* [x] **The live actuation matrix on 10607** — **run, and it falsifies the routing
+       hypothesis.** `tools/sw_v2_client.py --manage --send 3f/d1 --payload 01 --dst D` for
+       `D` = `0x09`, `0x21`, `0xb0`, `0x04`, `0x28`, `0x01`, on type-4 and type-5: **no reply at
+       any destination**, and telemetry keeps flowing either way. So the `3f` SDK cmdset is
+       simply not reachable through the 10607 bridge — consistent with §1.5 (`dji_sw_uav` only
+       bridges to local UDP 10000–10003, and `duss_mb_create_route_table` has no `3f` route for
+       that path) and with §1.6 (the app drives hdvt's `stickCtrl`/`gimbalCtrl`/`chassisCtrl`,
+       not the SDK cmdset). Do not spend more probes on `3f` over 10607.
+* [x] **Reaching the app's stick handler statically** — **closed as a dead end, do not retry.**
+       With the Ghidra `+0x10000` address base fixed (`tools/elf_table_at.py --sym` resolves real
+       addresses now), all 1453 `SHT_REL` relocations and a full `.text` disassembly in both ARM
+       and Thumb were searched for `0xfb74`: **no relocation addend, no `bl`, no literal-pool
+       word**. The handler is installed by a runtime-built table, so emulating the registration
+       costs more than the capture costs. See `14_raw_protocol_spec.md` §1.6.
 * [ ] **Decide whether `robomaster_web` grows a `sw_v2` transport.** The media path is now
       proven viable there, not just the 20020/30030 bridge path. The transport needs three
       things and nothing else: manage handshake, type-4 stream acks with slot 0 = last
       `seq_field`, and an Annex-B H.264 sink that waits for SPS/PPS but never for an IDR.
+* [x] **Run the drift probe on hardware** (`robomaster_web`: `npm run drift -- --serial auto
+      --seconds 30 --work-mode-off`) — **done 2026-11-30: the FC's `3f/21` loop does NOT chase
+      its drifting yaw (wheels idle while the reading slides −1.36°/s in SDK work mode, steady
+      in fpv mode). The no-input rotation is client-side. Details + new gotchas (rows 39/40):
+      [`17_drift_twitch_fix_plan.md`](17_drift_twitch_fix_plan.md) §6.**
 
 ---
 

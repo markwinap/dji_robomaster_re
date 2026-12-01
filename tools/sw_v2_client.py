@@ -219,6 +219,135 @@ T_MANAGE_ALT = 0x80
 # control one apart from link_id and the random seq_field — same QoS tail.  Verified
 # by --selftest against the capture.
 
+# ------------------------------------------------------- the actuation frame: 00/01
+# Captured on the robot while the official app drove it (NOTES/14 §1.9): DUML
+# cmd_set 0x00 / cmd_id 0x01, flags 0x20, from 0x02 (mobile) to 0x09
+# (dji_hdvt_uav), carried in a **type-4** packet, one frame per stick sample at
+# ~50 Hz while driving (11 Hz when idle).  The payload is exactly 12 bytes:
+#
+#   bit 0..15   u16 LE header: bit2 always set; bits 8-9 are a 2-bit state field
+#               (0 when idle, 1..3 while the app's stick thread is active)
+#   bit 16+11k  channel k, 11 bits, LSB-first, k = 0..6, centre 1024
+#   bit 93      flag, set in ~2/3 of frames while driving, never while idle
+#   bit 94..95  always zero
+#
+# 16 + 7*11 + 3 = 96 bits, so the frame is exactly 12 bytes and the channel stride
+# is visible directly in the idle constant 040000042000010840000210: its set bits
+# are 2, then 26, 37, 48, 59, 70, 81, 92 — an arithmetic progression step 11, each
+# one the bit-10 (value 1024) of a channel.  That is SBUS channel packing, and it
+# matches hdvt's own packer (`FUN_00035e68` builds `(v & 0x7ff) << 0xb` words), so
+# the app sends a compact RC frame and hdvt converts it to chassis/gimbal motion.
+#
+# In the capture only channels 0, 1, 4 and 6 ever leave centre, and they move in
+# two co-deflected pairs -- (0,1) and (4,6) -- which is the two on-screen sticks.
+# Full app travel measured as 1024 +- 660 (min 364, max 1684).
+STICK_IDLE = bytes.fromhex("040000042000010840000210")
+STICK_CENTRE = 1024
+STICK_TRAVEL = 660
+STICK_CHANNELS = 7
+# Byte 1 of the payload is a 2-bit **stick-engaged mask**, not a mode or counter
+# (NOTES/14 1.9, cross-tabbed over 6131 captured frames): bit0 = the ch0/ch1 stick
+# is being held, bit1 = the ch4/ch6 stick is.  It leads the deflection -- the app
+# sets it the moment a finger touches, and clears it a few frames after release, so
+# mask!=0 with centred channels is normal.  What never happens is a deflected
+# channel with its mask bit clear: 3146/3146 mask-0 frames have ch0 and ch1 at
+# centre.  hdvt reads the mask, which is why replaying deflected channels at mask 0
+# reaches the robot, gets answered, and does not actuate.
+STICK_MASK_A = 1        # ch0 / ch1
+STICK_MASK_B = 2        # ch4 / ch6
+# One axis at a time, neutral in between, so the telemetry peak printed per phase
+# attributes each motion to one channel.  ~30 s end to end.
+DEMO_STICK = ("0=+660:2;:1.5;0=-660:2;:1.5;"
+              "1=+660:2;:1.5;1=-660:2;:1.5;"
+              "4=+660:2;:1.5;4=-660:2;:1.5;"
+              "6=+660:2;:1.5;6=-660:2;:2")
+# Slower, longer, and announced: for a calibration where a person is watching the
+# robot rather than the terminal.  4 s per phase, 4 s of settle, so each phase is
+# unmistakable and the phase boundaries are obvious from the robot alone.
+CALIB_STICK = ("1=+250:4;:4;1=-250:4;:4;"
+               "0=+250:4;:4;0=-250:4;:4;"
+               "6=+250:4;:4;6=-250:4;:4;"
+               "4=+250:4;:4;4=-250:4;:3")
+
+
+def stick_mask(channels: dict) -> int:
+    """The engaged-stick bits implied by a set of channel offsets."""
+    m = 0
+    if channels.get(0) or channels.get(1):
+        m |= STICK_MASK_A
+    if channels.get(4) or channels.get(6):
+        m |= STICK_MASK_B
+    return m
+
+
+def build_stick_payload(channels: dict, mask: int | None = None,
+                        valid: bool | None = None) -> bytes:
+    """Encode a 12-byte 00/01 stick payload.
+
+    `channels` maps channel index to a **signed offset from centre**, so
+    {0: +660} is ch0 at the app's full forward travel.  Channels not listed sit at
+    centre.  `mask` and `valid` default to whatever the offsets imply, which is what
+    the app sends: mask from stick_mask(), and bit 93 set only when the mask is
+    non-zero (never set on a mask-0 frame in 6131 captured frames).
+    """
+    if mask is None:
+        mask = stick_mask(channels)
+    if valid is None:
+        valid = bool(mask)
+    v = 0x0004 | ((mask & 3) << 8)
+    for k in range(STICK_CHANNELS):
+        off = int(channels.get(k, 0))
+        v |= ((STICK_CENTRE + off) & 0x7FF) << (16 + 11 * k)
+    if valid:
+        v |= 1 << 93
+    return v.to_bytes(12, "little")
+
+
+def parse_stick_payload(payload: bytes) -> dict:
+    """Decode a 12-byte 00/01 payload back into channels + flags."""
+    if len(payload) != 12:
+        return {}
+    v = int.from_bytes(payload, "little")
+    return {
+        "mask": (v >> 8) & 3,
+        "valid": bool(v >> 93 & 1),
+        "spare": (v >> 94) & 3,
+        "offsets": {k: ((v >> (16 + 11 * k)) & 0x7FF) - STICK_CENTRE
+                    for k in range(STICK_CHANNELS)},
+    }
+
+
+def parse_stick_spec(spec: str) -> list:
+    """'0=+660:2;:1.5;4=-660:2' -> [(label, {0: 660}, 2.0), (label, {}, 1.5), ...]
+
+    Each phase is `ch=offset[,ch=offset...]` and an optional `:seconds` (default
+    2).  An empty channel list means neutral sticks, which is how you separate
+    phases so the motion you see can be attributed to one channel.
+    """
+    phases = []
+    for chunk in spec.split(";"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        body, _, dur = chunk.partition(":")
+        try:
+            secs = float(dur) if dur.strip() else 2.0
+        except ValueError:
+            raise SystemExit(f"bad duration in stick phase {chunk!r}")
+        chans = {}
+        for term in body.split(","):
+            term = term.strip()
+            if not term:
+                continue
+            key, _, val = term.partition("=")
+            try:
+                chans[int(key)] = int(val, 0)
+            except ValueError:
+                raise SystemExit(f"bad channel term {term!r} in {chunk!r}")
+        label = ",".join(f"ch{k}{v:+d}" for k, v in sorted(chans.items()) if v) or "neutral"
+        phases.append((label, chans, secs))
+    return phases
+
 # Type-2 stream bodies start with the same 12-byte reliable-style prefix as a
 # type-5 body: {u16 prev_seq_field, u16 cur_seq_field, u32 0, u16 ctr, u16 x}.
 # What follows is **plain Annex-B H.264** -- see NOTES/14 1.4.  The
@@ -363,13 +492,6 @@ def parse_packet(raw: bytes):
 
 # --------------------------------------------------------------------- selftest
 def selftest(pcap: str) -> int:
-    try:
-        from scapy.all import rdpcap, UDP
-    except ImportError:
-        print("scapy is required for --selftest (pip install scapy)", file=sys.stderr)
-        return 2
-
-    pkts = rdpcap(pcap)
     st = {"udp": 0, "sw": 0, "trunc": 0, "bad_xor": 0,
           "frames": 0, "crc_ok": 0, "crc_bad": 0,
           "stream_ok": 0, "stream_bad": 0, "media_manage": 0}
@@ -377,13 +499,9 @@ def selftest(pcap: str) -> int:
     shapes = {}
     video = {}          # link_id -> [payload bytes], capture order
     rt_ok = rt_bad = ct_ok = ct_bad = 0
-    for p in pkts:
-        if UDP not in p:
+    for _, sport, dport, raw in iter_datagrams(pcap):
+        if 10607 not in (sport, dport):
             continue
-        u = p[UDP]
-        if 10607 not in (u.sport, u.dport):
-            continue
-        raw = bytes(u.payload)
         st["udp"] += 1
         if len(raw) >= HDR_LEN and (raw[1] & 0xC0) == 0x80:
             total = (raw[0] & 0xFF) | ((raw[1] & 0x3F) << 8)
@@ -410,7 +528,7 @@ def selftest(pcap: str) -> int:
             st["media_manage"] += 1
 
         # byte-for-byte re-encode check, P->R only (we control that direction)
-        if u.dport == 10607 and not w["truncated"] and w["type"] == T_P2R_RELIABLE:
+        if dport == 10607 and not w["truncated"] and w["type"] == T_P2R_RELIABLE:
             rebuilt = build_reliable(w["seq_field"], w["prev_seq_field"], w["ctr"],
                                      w["frames"], link_id=w["link_id"],
                                      rel_x=w["rel_x"])
@@ -418,7 +536,7 @@ def selftest(pcap: str) -> int:
                 rt_ok += 1
             else:
                 rt_bad += 1
-        if u.dport == 10607 and not w["truncated"] and w["type"] == T_P2R_CONTROL:
+        if dport == 10607 and not w["truncated"] and w["type"] == T_P2R_CONTROL:
             ch = w["channels"]
             n = w["n_channels"]
             rebuilt = build_control(w["seq_field"],
@@ -482,6 +600,300 @@ def selftest(pcap: str) -> int:
     return 0 if good else 1
 
 
+# ----------------------------------------------------------------- frame inventory
+def inventory(pcap: str) -> int:
+    """Inventory the DUML frames in a capture, aimed at finding *actuation* traffic.
+
+    Payload uniqueness is the discriminator.  Announcements repeat byte-for-byte
+    (`unique=1`, see NOTES/14 §1.4.4); a shape that fires many times with many
+    distinct payloads is a live stream — telemetry in one direction, a driver's
+    input in the other.  Client -> robot shapes with unique payloads are exactly
+    what a third-party driver has to reproduce, so they are listed first.
+
+    Feed this a capture taken while the official app drives the robot: the stick
+    frames have never been observed (NOTES/14 §1.6) and this is what finds them.
+    """
+    t0 = t1 = None
+    groups: dict[tuple, dict] = {}
+    n_sw = n_frames = 0
+    for ts, sport, dport, raw in iter_datagrams(pcap):
+        if 10607 not in (sport, dport):
+            continue
+        t0 = ts if t0 is None else min(t0, ts)
+        t1 = ts if t1 is None else max(t1, ts)
+        w = parse_packet(raw)
+        if not w:
+            continue
+        n_sw += 1
+        for fr, _ in parse_frames(w.get("frames", b"")):
+            if fr["proto"] != PROTO or not fr["crc_ok"]:
+                continue
+            n_frames += 1
+            key = (fr["from"], fr["to"], fr["cmd_set"], fr["cmd_id"])
+            g = groups.setdefault(key, {"n": 0, "plens": set(), "pl": set(),
+                                        "types": set(), "first": fr["payload"],
+                                        "capped": False})
+            g["n"] += 1
+            g["plens"].add(len(fr["payload"]))
+            if len(g["pl"]) < 512:
+                g["pl"].add(fr["payload"])
+            else:
+                g["capped"] = True          # count is a floor, not the truth
+            g["types"].add(w["type"])
+
+    span = (t1 - t0) if t0 is not None and t1 is not None else 0.0
+    print(f"capture window      : {span:.1f} s")
+    print(f"sw_v2 packets       : {n_sw}")
+    print(f"DUML v2 frames (CRC ok): {n_frames}   shapes: {len(groups)}")
+    if not groups:
+        print("\nno DUML v2 frames — check the capture's snaplen "
+              "(tcpdump -s 0) and that it held port 10607")
+        return 1
+
+    def row(key, g):
+        src, dst, cs, cid = key
+        to_app = dst == 0x02
+        lens = sorted(g["plens"])
+        span_s = f"{lens[0]}..{lens[-1]}" if len(lens) > 1 else str(lens[0])
+        # `unique=1` on a shape with n in the thousands is the headline result: it
+        # means every payload was byte-identical, i.e. the app sent no live input.
+        # Only report a floor once the sample set actually hit its cap.
+        uniq = f">={len(g['pl'])}" if g["capped"] else str(len(g["pl"]))
+        sample = g["first"][:24].hex()
+        return (f"{'app->robot' if not to_app else 'robot->app':<11s} "
+                f"{HOST_IDS.get(src, hex(src)):>13s} -> {HOST_IDS.get(dst, hex(dst)):<13s} "
+                f"{cs:02x}/{cid:02x}  t={''.join(str(t) for t in sorted(g['types'])):<4s} "
+                f"n={g['n']:<6d} {g['n'] / span if span else 0:6.1f}Hz  "
+                f"len={span_s:<8s} unique={uniq:<6s} {sample}")
+
+    def sort_key(item):
+        (src, dst, _cs, _cid), g = item
+        return (dst != 0x02, -(len(g["pl"]) > 1), -g["n"])
+
+    print("\napp -> robot (what a driver must reproduce; unique payloads first):")
+    shown = 0
+    for key, g in sorted(groups.items(), key=sort_key):
+        if key[1] == 0x02:
+            continue
+        print("  " + row(key, g))
+        shown += 1
+    if not shown:
+        print("  none — this capture holds no client-originated DUML frames")
+    print("\nrobot -> app:")
+    for key, g in sorted(groups.items(), key=sort_key):
+        if key[1] != 0x02:
+            continue
+        print("  " + row(key, g))
+    return 0
+
+
+# ------------------------------------------------------ motion gate for a capture
+# The 63-byte `40/48` telemetry payload carries three float32 triples.  Their exact
+# meaning is not pinned down, but their *behaviour* is: a robot sitting still keeps
+# every one of them inside ~0.01 for the whole capture, and a robot being driven does
+# not.  That makes them a cheap, independent check on whether a capture actually
+# contains driving -- which matters, because two captures in a row looked like app
+# sessions and turned out to be app-connected-but-idle (NOTES/14 §1.7).
+TELEMETRY_FLOATS = (27, 31, 35, 39, 43, 47, 51, 55, 59)
+MOTION_FLOOR = 0.05
+# The 40/48 floats that actually separate idle from driving, measured on drive3.pcap
+# (idle spread < 0.002, driving swings to +-0.8): offsets 27, 31, 39, 43, 51, 55.
+# Offset 30 is not a float -- it decodes to 1e38-scale garbage.  These read as
+# accelerometer/gyro-ish, so a tilted-but-still robot sits at a constant ~0.8:
+# judge motion by the **spread inside a phase**, never by absolute magnitude.
+MOTION_FIELDS = (27, 31, 39, 43, 51, 55)
+# Live calibration (NOTES/14 §1.9) says which is which: offset 27 tracks one
+# translation stick axis and 31 the other, 39/43/51/55 are the rotation set, and
+# 35/47 read exactly 0.0 always.  A gimbal-only command moves none of them.
+TRANSLATION_FIELDS = (27, 31)
+ROTATION_FIELDS = (39, 43, 51, 55)
+
+
+def motion(pcap: str) -> int:
+    """Report whether the robot was physically moving during a capture.
+
+    Read this before believing any `--inventory` result: an inventory with no
+    varying app->robot shape is only evidence of anything once the robot is known
+    to have moved.
+    """
+    per: dict[int, list[float]] = {o: [] for o in TELEMETRY_FLOATS}
+    n63 = 0
+    for ts, sport, dport, raw in iter_datagrams(pcap):
+        if sport != 10607:                      # robot -> app, whatever port the client bound
+            continue
+        w = parse_packet(raw)
+        if not w:
+            continue
+        for fr, _ in parse_frames(w.get("frames", b"")):
+            if fr["proto"] != PROTO or not fr["crc_ok"]:
+                continue
+            if (fr["cmd_set"], fr["cmd_id"]) != (0x40, 0x48):
+                continue
+            p = fr["payload"]
+            if len(p) != 63:
+                continue
+            n63 += 1
+            for o in TELEMETRY_FLOATS:
+                per[o].append(struct.unpack_from("<f", p, o)[0])
+    if not n63:
+        print("no 63-byte 40/48 telemetry frames — cannot judge motion "
+              "(capture the robot->app direction, and note --inventory needs the "
+              "full packet, so use -s 0)")
+        return 1
+    print(f"63-byte 40/48 telemetry frames: {n63}")
+    moved = 0
+    for o in TELEMETRY_FLOATS:
+        v = per[o]
+        a = [abs(x) for x in v]
+        hits = sum(1 for x in a if x > MOTION_FLOOR)
+        moved = max(moved, hits)
+        print(f"  off {o:>3}  max={max(a):8.4f}  mean={sum(a)/len(a):8.5f}  "
+              f"n>|{MOTION_FLOOR}|={hits:>5}/{len(a)}")
+    if moved:
+        print(f"\nVERDICT: robot MOVED — {moved} samples exceed {MOTION_FLOOR}")
+        return 0
+    print("\nVERDICT: robot was STILL — every float stayed inside "
+          f"{MOTION_FLOOR}, so this capture contains no driving. Re-capture with "
+          "the sticks actually deflected.")
+    return 1
+
+
+# ---------------------------------------------------------------------- pcap reader
+# Offline analysis (--selftest, --video, --inventory) needs only *reading* a capture,
+# so it does not depend on scapy: this walks the pcap records and pulls the UDP
+# payloads out itself.  Handles the classic pcap that `tcpdump -w` and our own
+# --pcap writer produce.  pcapng (what a Wireshark live capture writes) is rejected
+# with a conversion hint rather than silently mis-parsed.
+PCAP_MAGICS = {
+    b"\xd4\xc3\xb2\xa1": ("<", 4), b"\xa1\xb2\xc3\xd4": (">", 4),   # microsecond
+    b"\x4d\x3c\xb2\xa1": ("<", 8), b"\xa1\xb2\x3c\x4d": (">", 8),   # nanosecond
+    b"\x35\xcd\xb2\xa1": ("<", 8), b"\xa1\xb2\xcd\x35": (">", 8),   # FSM
+}
+
+
+def iter_datagrams(path: str):
+    """Yield (ts, sport, dport, payload) for every UDP datagram in a pcap file."""
+    with open(path, "rb") as fh:
+        blob = fh.read()
+    if len(blob) < 24:
+        raise ValueError(f"{path}: too short to be a pcap")
+    if blob[:4] in (b"\x0a\x0d\x0b\x0a", b"\x0a\x0d\x0d\x0a"):
+        raise ValueError(f"{path}: pcapng, re-capture with `tcpdump -w` "
+                         f"or convert with `editcap in.pcapng out.pcap`")
+    head = PCAP_MAGICS.get(blob[:4])
+    if head is None:
+        raise ValueError(f"{path}: not a pcap (magic {blob[:4].hex()})")
+    endian, unit = head
+    scale = 1e-6 if unit == 4 else 1e-9
+    # global header after the magic: u16 ver, u16 ver, i32 zone, u32 sigfigs,
+    # u32 snaplen, u32 network (the DLT value we need)
+    _, _, _, _, _, linktype = struct.unpack_from(endian + "HHiIII", blob, 4)
+    off = 24
+    while off + 16 <= len(blob):
+        ts_s, ts_us, caplen, _orig = struct.unpack_from(endian + "IIII", blob, off)
+        off += 16
+        frame = blob[off:off + caplen]
+        off += caplen
+        dgram = _link_payload(frame, linktype)
+        if dgram is None:
+            continue
+        udp = _udp_payload(dgram)
+        if udp is None:
+            continue
+        sport, dport, payload = udp
+        yield ts_s + ts_us * scale, sport, dport, payload
+
+
+def _link_payload(frame: bytes, linktype: int) -> bytes | None:
+    """Strip the link-layer header for the common DLT values."""
+    if linktype == 1:                                   # EN10MB (Ethernet)
+        if len(frame) < 14:
+            return None
+        eth_type = struct.unpack_from(">H", frame, 12)[0]
+        off = 14
+        while eth_type in (0x8100, 0x88a8, 0x8847):     # VLAN / QinQ / MPLS
+            if len(frame) < off + 4:
+                return None
+            eth_type = struct.unpack_from(">H", frame, off + 2)[0]
+            off += 4
+        return frame[off:] if eth_type == 0x0800 else None
+    if linktype == 113:                                 # Linux cooked v1 (tcpdump -i any)
+        # 16-byte header: pkttype, arphrd, hatlen, addr[8], proto.  The proto
+        # field is at offset 14, so the network header starts at 16 -- not 22.
+        if len(frame) < 16:
+            return None
+        return frame[16:] if struct.unpack_from(">H", frame, 14)[0] == 0x0800 else None
+    if linktype == 101:                                 # raw IP (DLT_RAW)
+        return frame
+    if linktype == 276:                                 # Linux cooked v2
+        proto = struct.unpack_from(">H", frame, 0)[0]
+        return frame[20:] if len(frame) > 20 and proto == 0x0800 else None
+    if linktype in (0, 108):                            # BSD loopback (4 B AF)
+        return frame[4:] if len(frame) > 4 else None
+    if linktype in (12, 14, 110):                       # raw IP
+        return frame
+    return None
+
+
+def _udp_payload(dgram: bytes) -> bytes | None:
+    """Return the UDP payload of an IPv4 datagram, or None."""
+    if not dgram or dgram[0] >> 4 != 4:
+        return None
+    ihl = (dgram[0] & 0x0F) * 4
+    total = struct.unpack_from(">H", dgram, 2)[0]
+    if len(dgram) < 20 or dgram[9] != 17:               # not UDP
+        return None
+    if struct.unpack_from(">H", dgram, 6)[0] & 0x1FFF:  # fragmented: skip
+        return None
+    dgram = dgram[:total] if total <= len(dgram) else dgram
+    udp = dgram[ihl:]
+    if len(udp) < 8:
+        return None
+    sport, dport, ulen = struct.unpack_from(">HHH", udp, 0)
+    end = min(len(udp), ulen) if ulen >= 8 else len(udp)
+    return sport, dport, udp[8:end]
+
+
+def _ip_csum(hdr: bytes) -> int:
+    ones = functools.reduce(operator.add,
+                            struct.unpack(">" + "H" * (len(hdr) // 2), hdr))
+    while ones >> 16:
+        ones = (ones & 0xFFFF) + (ones >> 16)
+    return (~ones) & 0xFFFF
+
+
+class _PcapWriter:
+    """Minimal classic-pcap writer (DLT_EN10MB) so --pcap needs no scapy.
+
+    The output is what `iter_datagrams` and `tcpdump -r` read, so a session we
+    record is analyzable by the same code that reads a robot-side capture.
+    """
+
+    def __init__(self, path: str):
+        self.fh = open(path, "wb")
+        self.fh.write(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 0xFFFF, 1))
+        self.fh.flush()
+        self.ip_id = 0
+
+    def write(self, payload: bytes, src: str, dst: str, sport: int, dport: int):
+        udp = struct.pack(">HHHH", sport, dport, 8 + len(payload), 0) + payload
+        self.ip_id = (self.ip_id + 1) & 0xFFFF
+        head = struct.pack(">BBHHHBBH", 0x45, 0, 20 + len(udp), self.ip_id, 0, 64, 17, 0)
+        src4 = socket.inet_aton(src) if src.count(".") == 3 else b"\x00" * 4
+        dst4 = socket.inet_aton(dst)
+        ip = head + src4 + dst4
+        ip = ip[:10] + struct.pack(">H", _ip_csum(ip)) + ip[12:]
+        frame = b"\x00" * 12 + b"\x08\x00" + ip + udp
+        ts = time.time()
+        self.fh.write(struct.pack("<IIII", int(ts), int((ts % 1) * 1e6),
+                                  len(frame), len(frame)))
+        self.fh.write(frame)
+        self.fh.flush()
+
+    def close(self):
+        self.fh.close()
+
+
 # ------------------------------------------------------------------ video extraction
 def extract_video(pcap: str, out_prefix: str | None = None) -> dict:
     """Reassemble the type-2 H.264 streams in a pcap, one stream per link id.
@@ -492,19 +904,11 @@ def extract_video(pcap: str, out_prefix: str | None = None) -> dict:
     the parameter sets and decodes partial frames.  Capture with `tcpdump -s 0`
     for a clean file.  Returns {link_id: (bytes, stats)}.
     """
-    try:
-        from scapy.all import rdpcap, UDP
-    except ImportError:
-        print("scapy is required for --video (pip install scapy)", file=sys.stderr)
-        return {}
     streams = {}
-    for p in rdpcap(pcap):
-        if UDP not in p:
+    for _, sport, dport, raw in iter_datagrams(pcap):
+        if 10607 not in (sport, dport):
             continue
-        u = p[UDP]
-        if 10607 not in (u.sport, u.dport):
-            continue
-        w = parse_packet(bytes(u.payload))
+        w = parse_packet(raw)
         if not w or w["type"] != T_R2P_STREAM:
             continue
         s = parse_stream_body(w["body"])
@@ -701,11 +1105,9 @@ class Client:
         """Log one datagram to --pcap, rebuilt as IP/UDP so tcpdump can read it."""
         if self.pcap_path is None:
             return
-        from scapy.all import IP, PcapWriter, Raw, UDP  # noqa: PLC0415
         if self._pcap is None:
-            self._pcap = PcapWriter(self.pcap_path, sync=True)
-        self._pcap.write(IP(src=src, dst=dst)
-                         / UDP(sport=sport, dport=dport) / Raw(load=data))
+            self._pcap = _PcapWriter(self.pcap_path)
+        self._pcap.write(data, src, dst, sport, dport)
 
     def _tx(self, pkt: bytes):
         """Send one packet on the session socket, logging it if --pcap is set."""
@@ -829,6 +1231,16 @@ class Client:
         self._tx(pkt)
         return pkt
 
+    def stick(self, channels: dict, dst: int = 0x09, mask: int | None = None,
+              valid: bool | None = None) -> bytes:
+        """One stick sample, in the shape the official app uses (00/01, type 4)."""
+        return self.send(0x00, 0x01, build_stick_payload(channels, mask, valid),
+                         dst=dst)
+
+    def stick_keepalive(self, dst: int = 0x09) -> bytes:
+        """The app's 1 Hz 00/3f keepalive, payload 04010101."""
+        return self.send(0x00, 0x3f, bytes.fromhex("04010101"), dst=dst)
+
     def recv(self):
         raw, addr = self.sock.recvfrom(4096)
         local = self.sock.getsockname()
@@ -920,10 +1332,170 @@ class Client:
             print("recorded nothing: the robot sent no type-2 stream packets")
 
 
+def setup_frames(pcap: str, window: float = 3.0) -> list:
+    """The app's session-setup burst: every app->robot frame in the first `window`
+    seconds of a capture except the 00/01 stick frame, exact repeats dropped.
+
+    Captured live (NOTES/14 §1.9): the app spends its first ~1.8 s writing config to
+    hdvt (0x09) — `40/48` sets, `40/3f` buffer registrations, `40/07`, and a `40/02`
+    time sync to the FC (0x01) — all on **type 5**, while its stick frames ride type
+    4 on the same link.  Replaying the sticks without this burst reaches hdvt and is
+    answered, but does not actuate, so if anything carries a control-enable, it is here.
+    """
+    out = []
+    t0 = None
+    for ts, _sp, dp, raw in iter_datagrams(pcap):
+        if dp != 10607:
+            continue
+        w = parse_packet(raw)
+        if not w:
+            continue
+        t0 = ts if t0 is None else min(t0, ts)
+        if ts - t0 > window:
+            continue
+        for fr, _ in parse_frames(w.get("frames", b"")):
+            if fr["proto"] != PROTO or not fr["crc_ok"]:
+                continue
+            if (fr["cmd_set"], fr["cmd_id"]) == (0x00, 0x01):
+                continue
+            out.append((w["type"], fr))
+    seen, uniq = set(), []
+    for pt, fr in out:
+        key = (fr["cmd_set"], fr["cmd_id"], fr["to"], fr["flags"], fr["payload"])
+        if key not in seen:
+            seen.add(key)
+            uniq.append((pt, fr))
+    return uniq
+
+
+def replay_setup(c: Client, frames: list) -> int:
+    """Send the captured setup burst on our own session, same cmdset/dst/flags."""
+    for pt, fr in frames:
+        c.send(fr["cmd_set"], fr["cmd_id"], fr["payload"], dst=fr["to"], src=0x02,
+               flags=fr["flags"], reliable=(pt == 5))
+    return len(frames)
+
+
+def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
+          mask: int | None = None, valid: bool | None = None,
+          keepalive: float = 1.0) -> int:
+    """Stream the app's stick frame through a phase script, and prove what moved.
+
+    Each phase prints the payload it is sending and then the **peak telemetry
+    deviation seen during that phase**, using the same float offsets the --motion
+    gate uses.  That is what makes this a calibration run rather than a blind
+    send: if ch0 forward makes the robot roll, the peak shows up on that phase and
+    not on the neutral one between it and the next.
+
+    Rate matters.  The app runs 00/01 at ~50 Hz while driving and drops to 11 Hz
+    when idle, and hdvt holds a stick state that expires, so a slow send reads as
+    "not driving".  The socket goes non-blocking so the robot's telemetry and video
+    are drained without costing stick rate.
+    """
+    c.sock.settimeout(0)
+    rx = collections.Counter()
+    t0 = time.time()
+    nxt = t0
+    next_ka = t0 + keepalive
+    sent = 0
+    for i, (label, chans, secs) in enumerate(phases, 1):
+        pay = build_stick_payload(chans, mask, valid)
+        # Bell + a wide marker: a calibration where someone is watching the robot
+        # needs the phase boundary to be obvious without looking at the terminal.
+        sys.stdout.write("\a")
+        sys.stdout.flush()
+        print(f">>> {i}/{len(phases)}  {label:<16} {secs:g}s   "
+              f"[{time.time()-t0:6.2f}s] {pay.hex()}")
+        vals = [[] for _ in MOTION_FIELDS]
+        ntel = 0
+        end = time.time() + secs
+        while time.time() < end:
+            c.stick(chans, dst=dst, mask=mask, valid=valid)
+            sent += 1
+            if time.time() >= next_ka:
+                c.stick_keepalive(dst=dst)
+                next_ka += keepalive
+            while True:
+                try:
+                    raw, _addr = c.recv()
+                except (BlockingIOError, socket.timeout):
+                    break
+                w = parse_packet(raw)
+                if not w:
+                    continue
+                for fr, _ in parse_frames(w.get("frames", b"")):
+                    if fr["proto"] != PROTO or not fr["crc_ok"]:
+                        continue
+                    rx[(fr["cmd_set"], fr["cmd_id"])] += 1
+                    if (fr["cmd_set"], fr["cmd_id"]) == (0x40, 0x48) \
+                            and len(fr["payload"]) == 63:
+                        ntel += 1
+                        for i, off in enumerate(MOTION_FIELDS):
+                            vals[i].append(
+                                struct.unpack_from("<f", fr["payload"], off)[0])
+            nxt += 1.0 / hz
+            delay = nxt - time.time()
+            if delay < 0:
+                nxt = time.time()
+                delay = 0.0
+            time.sleep(delay)
+        # Spread, not magnitude: a tilted robot sits at a constant 0.8 and a level
+        # one at 0.0, and neither is moving.  Motion is the value *changing*.
+        spread = [(max(v) - min(v)) if len(v) > 1 else 0.0 for v in vals]
+        # Only the translation pair is a trustworthy verdict.  Measured live, offsets
+        # 27/31 stay under 0.03 at neutral and reach 0.7-1.2 under a stick command,
+        # while the rotation set keeps drifting for seconds after the robot stops.
+        trans = max(spread[:2])
+        rot = max(spread[2:])
+        print(f"[{time.time()-t0:6.2f}s]   telemetry x{ntel:3d} spread "
+              + " ".join(f"{v:6.3f}" for v in spread)
+              + f"   {'DRIVE' if trans > MOTION_FLOOR else 'still'}"
+              + (f"  (rot {rot:.2f})" if rot > MOTION_FLOOR else ""))
+    el = time.time() - t0
+    print(f"\n{sent} stick frames in {el:.1f}s = {sent/el:.1f} Hz")
+    print("robot replies: " + (", ".join(
+        f"{cs:02x}/{cid:02x} x{n}" for (cs, cid), n in rx.most_common(8)) or "none"))
+    return 0
+
+
+def stick_decode(pcap: str) -> int:
+    """Decode every 00/01 stick frame in a capture, and check the codec round-trips."""
+    n = bad = 0
+    seen = collections.Counter()
+    for ts, sp, dp, raw in iter_datagrams(pcap):
+        if dp != 10607:
+            continue
+        w = parse_packet(raw)
+        if not w:
+            continue
+        for fr, _ in parse_frames(w.get("frames", b"")):
+            if (fr["proto"] != PROTO or not fr["crc_ok"] or fr["cmd_set"] != 0x00
+                    or fr["cmd_id"] != 0x01 or len(fr["payload"]) != 12):
+                continue
+            n += 1
+            d = parse_stick_payload(fr["payload"])
+            if build_stick_payload(d["offsets"], d["mask"], d["valid"]) != fr["payload"]:
+                bad += 1
+            for k, v in d["offsets"].items():
+                if v:
+                    seen[k] += 1
+    print(f"{n} stick frames, round-trip failures: {bad}")
+    print("channels that ever moved:", dict(sorted(seen.items())))
+    print(f"idle constant reproduces: "
+          f"{build_stick_payload({}) == STICK_IDLE}")
+    return 0 if not bad else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--selftest", metavar="PCAP", help="validate the codec against a capture")
+    ap.add_argument("--inventory", metavar="PCAP",
+                    help="per-shape frame inventory of a capture, payload uniqueness "
+                         "first: this is what finds an app session's actuation frames")
+    ap.add_argument("--motion", metavar="PCAP",
+                    help="did the robot actually move during this capture? gate on this "
+                         "before trusting --inventory")
     ap.add_argument("--video", metavar="PCAP",
                     help="reassemble the type-2 H.264 streams in a capture; "
                          "writes one .h264 per link with --video-out")
@@ -961,6 +1533,28 @@ def main() -> int:
                     help="with --send, re-send the request every --keepalive seconds")
     ap.add_argument("--reliable", action="store_true",
                     help="carry the frame in a type-5 reliable packet instead of type-4")
+    ap.add_argument("--stick", metavar="SPEC",
+                    help="drive: '0=+660:2;:1.5;4=-660:2' phases of ch=offset:seconds")
+    ap.add_argument("--stick-demo", action="store_true",
+                    help="run the built-in axis-calibration sequence on ch0/1/4/6")
+    ap.add_argument("--stick-calib", action="store_true",
+                    help="slow, long, announced phases for a person watching the robot")
+    ap.add_argument("--stick-decode", metavar="PCAP",
+                    help="decode 00/01 stick frames in a capture, check the codec")
+    ap.add_argument("--stick-hz", type=float, default=50.0,
+                    help="stick rate (app measured ~50 Hz while driving)")
+    ap.add_argument("--stick-mask", type=int, default=None,
+                    help="override byte1's engaged-stick mask "
+                         "(1=ch0/ch1 held, 2=ch4/ch6 held, 3=both; default: derived)")
+    ap.add_argument("--stick-dst", type=lambda x: int(x, 0), default=0x09,
+                    help="stick frame destination packid (app uses 0x09 dji_hdvt_uav)")
+    ap.add_argument("--stick-no-valid", action="store_true",
+                    help="clear bit 93, to test whether the app's flag is required")
+    ap.add_argument("--stick-setup", metavar="PCAP",
+                    help="replay the app's session-setup burst from this capture "
+                         "before driving (sticks alone reach hdvt but do not actuate)")
+    ap.add_argument("--stick-setup-window", type=float, default=3.0,
+                    help="how many seconds of the capture to treat as setup")
     ap.add_argument("--listen", action="store_true", help="decode traffic for --seconds")
     ap.add_argument("--seconds", type=float, default=10.0)
     ap.add_argument("--show-all", action="store_true")
@@ -968,6 +1562,12 @@ def main() -> int:
 
     if a.selftest:
         return selftest(a.selftest)
+    if a.inventory:
+        return inventory(a.inventory)
+    if a.motion:
+        return motion(a.motion)
+    if a.stick_decode:
+        return stick_decode(a.stick_decode)
     if a.analyze:
         for path in a.analyze:
             analyze_h264(path)
@@ -980,6 +1580,10 @@ def main() -> int:
     c = Client(a.host, a.port, a.sport, seq13=a.seq13, ctr=a.ctr, link_id=a.link_id)
     if a.pcap:
         c.pcap_path = a.pcap
+    if (a.stick or a.stick_demo or a.stick_calib) and not a.manage:
+        # No manage, no peer state on the robot: every later packet is dropped
+        # silently (SW_Pro_Uav_Manage_Recv_Deal, see the manage section above).
+        a.manage = True
     if a.manage:
         pkt = c.manage()
         print(f"tx {len(pkt)}B manage  {pkt.hex()}")
@@ -995,6 +1599,21 @@ def main() -> int:
         for pkt in c.media_arm():
             print(f"tx {len(pkt)}B media-arm  {pkt.hex()}")
         a.show_all = True
+    if a.stick or a.stick_demo or a.stick_calib:
+        spec = (CALIB_STICK if a.stick_calib
+                else DEMO_STICK if a.stick_demo else a.stick)
+        phases = parse_stick_spec(spec)
+        if a.stick_setup:
+            frames = setup_frames(a.stick_setup, a.stick_setup_window)
+            print(f"replaying {len(frames)} setup frames from {a.stick_setup}")
+            replay_setup(c, frames)
+            time.sleep(1.0)
+        print(f"driving {a.host}:{a.port} dst 0x{a.stick_dst:02x} "
+              f"at {a.stick_hz:g} Hz, {len(phases)} phases, "
+              f"mask={'auto' if a.stick_mask is None else a.stick_mask}, "
+              f"bit93={'auto' if not a.stick_no_valid else 'clear'}")
+        return drive(c, phases, hz=a.stick_hz, dst=a.stick_dst,
+                     mask=a.stick_mask, valid=False if a.stick_no_valid else None)
     poll = None
     if a.send:
         cs, cid = (int(x, 16) for x in a.send.lower().split("."))
