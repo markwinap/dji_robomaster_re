@@ -241,11 +241,28 @@ SPECIAL_CONTROL, the 1 Hz keep-alive), and `40/48` is VIRTUAL_BUS as REQ+ack (id
 DATA_ANALYSIS, the telemetry). `tools/pcap_cmds.py <pcap>` prints the full named census for any
 capture; `--list-cmds` dumps the whole SDK table.
 
+**How the names are resolved, because the SDK file does not make it easy.** `duml_cmdset.py` groups
+commands under `""" ... """` headers and most constants carry **no** cmdset prefix — the Common block
+defines `DUSS_MB_CMD_SAVE_PREF`, the Camera block defines `DUSS_MB_CMD_HEARTBEAT`, and the RM block
+is listed *first* even though the enum order is ascending. Matching on the set name alone named only
+517 of the 748 pairs, and the unnamed ones were exactly the interesting ones (heartbeats,
+`SAVE_PREF`, `TEST_MODE`). So `load_cmd_names()` tracks which block each constant sits in, identifies
+a block by the set prefix its names agree on or by the set named in its header, and lets an
+unidentified block adopt the nearest preceding identified one **only when the set numbers ascend
+through the gap** — that is what names the continuation blocks (`"""below 3 defines added by
+martin.wei"""` → Camera) while leaving `"""Command ID code defination"""` (`DUSS_MB_CMD_INVALID`,
+between RM 63 and Common 0) unnamed instead of guessing. One position-only adoption is left and it is
+**INFERENCE, not fact**: `"""A9"""`'s single `SET_CAM_FORMAT_MODE = 0x40` adopts DM368 (8) because it
+sits between DM368 and hdvt. A name whose prefix matches several sets is left unnamed rather than
+guessed, and for those ids the census prints the same id in *other* sets as a candidate:
+`02/e4 CAMERA/(unnamed)` comes with `same id in other sets: RM/MEDIA_SOUND_RECOGNIZE_PUSH`, which is
+how an unnamed id gets identified without inventing a name.
+
 **What the app actually sends here** — plaintext, readable, no session key anywhere:
 
-| from | cmd_set/cmd_id | count | rides | note |
+| from | `TT/SS` | count | rides | note |
 |---|---|---|---|---|
-| app `0x02` -> `0x09` | `00/01` | 1807 | type-4 | device version poll, ~1 Hz - doubles as the session keepalive |
+| app `0x02` -> `0x09` | `00/01` | 1807 | type-4 | see the correction below - this is the control frame, not a poll |
 | app `0x02` -> `0x09` | `00/3f` | 81 | type-5 | buffer setup |
 | app `0x02` -> `0x09` | `40/3f` | 28 | type-5 | buffer config; payload leads with a buffer id (`0x77`, `0xb3`, `0xa3`) |
 | app `0x02` -> `0x28`/`0x01`/`0x03`/`0x07`/`0xa9`/`0xf1` | `40/00`, `40/02`, `40/07`, `40/0a`, `40/3f` | 24 | type-5 | per-module config |
@@ -253,6 +270,19 @@ capture; `--list-cmds` dumps the whole SDK table.
 | robot `0x09` -> app | `40/48` | - | type-1 | telemetry (attitude/position), ~10 Hz |
 | robot `0x09`/`0xa9`/`0x28` -> app | `00/3f` | 315 | type-1 | buffer name - body carries ASCII `"0000000000000000000000000000"` and `"ABCDEFGHIJ0123456789"` |
 | robot `0x07` -> app | `00/07` | 39 | type-1 | |
+
+**Correction to the first row (the header fix reached it).** That table was written under the old
+10-byte base, so its `TT/SS` column is really (cmd_type, cmd_set) and the command id sits in what
+was called payload byte 0. Read correctly, the 1807-frame row is the **SPECIAL set sent as REQ** —
+and the re-measured census of the same traffic in `app_all.pcap` is `01/04 SPECIAL/RM_CONTROL`,
+2322 frames, 34.15 Hz, all app→robot, `cmd_type=00` (§1.9). That is the **stick frame**, not a
+"device version poll", and it is not ~1 Hz: 1807 type-4 frames to `0x09` is the same control rate as
+`app_all.pcap`, and the "~1 Hz" label was an artefact of the old base. The row's other labels
+("buffer setup", "buffer config") are also old-base shorthand for RM-set commands whose ids were
+counted as payload — the `0x77`/`0xb3`/`0xa3` values called buffer ids are RM command ids. The counts
+and packet types in the table are the raw measurement and stand; the prose labels do not.
+`app_session.pcap` itself is no longer on disk, so this row cannot be re-run — `app_all.pcap` (in
+`captures/`) is the durable corpus for it now.
 
 Note the split: the app's own control traffic is the **`0x40` buffer/config cmdset on
 type-5 reliable packets**, and it never issues a `0x3f` SDK command on this channel. A
@@ -660,6 +690,12 @@ therefore never been observed. Since the payloads on this transport are plaintex
 way to settle it is not more static work: it is one capture taken while the official app drives
 the robot, then replay what it sent. `tools/sw_v2_client.py --selftest <pcap>` already decodes
 such a capture. §1.7 closes most of it.
+
+> **One wording fix, from the header correction.** "No actuation frame at all" was too strong: the
+> control frames *were* present in every app capture (that is the `00/01` row — SPECIAL set, type-4,
+> §1.3) and their payloads were identical because the sticks were at centre. What was missing was
+> **stick input**, not the frame. The paragraph's conclusion is unchanged and §1.9 supplies the
+> driven capture.
 
 ### 1.7 The app's session, captured on the robot itself (VERIFIED on the wire)
 

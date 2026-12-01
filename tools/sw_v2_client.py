@@ -245,15 +245,82 @@ def load_cmd_names(path: str = CMDSET_PY):
         short = name[len("DUSS_MB_CMDSET_"):]
         cmdsets[val] = short
         prefixes[val] = CMD_PREFIX_ALIAS.get(short, short)
-    by_id = {}
-    for name, val in consts.items():
-        if not name.startswith("DUSS_MB_CMD_") or name.startswith("DUSS_MB_CMDSET_"):
+    # The SDK file groups commands under `""" ... """` headers, and most of them do
+    # NOT carry the cmdset name: the Common block defines `DUSS_MB_CMD_SAVE_PREF`,
+    # the Camera block defines `DUSS_MB_CMD_HEARTBEAT`.  Matching on the set name
+    # alone therefore named only 517 of 748 pairs, and the unnamed ids were exactly
+    # the interesting ones (heartbeats, SAVE_PREF, TEST_MODE).  So work per block:
+    # a block belongs to the set its unambiguously-prefixed names all agree on, or
+    # else to the set named in its header ("WIFI command set").
+    blocks = []                      # each: (header_text, [(rest, val), ...])
+    cur = None
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith('"""'):
+            cur = []
+            blocks.append((s.strip('"').strip(), cur))
             continue
-        rest = name[len("DUSS_MB_CMD_"):]
-        for num, pfx in prefixes.items():
-            if pfx and rest.startswith(pfx + "_"):
-                by_id[(num, val)] = rest[len(pfx) + 1:]
-                break
+        m = re.match(r"^DUSS_MB_CMD_(\w+)\s*=\s*(0[xX][0-9a-fA-F]+|\d+)\s*$", s)
+        if m and cur is not None:
+            cur.append((m.group(1), int(m.group(2), 0)))
+
+    def owner_sets(rest: str):
+        """Sets whose prefix this name starts with, across the whole file."""
+        return {num for num, pfx in prefixes.items() if pfx and rest.startswith(pfx + "_")}
+
+    def header_set(header: str):
+        """Set named in a block header, e.g. 'WIFI command set' -> WIFI."""
+        h = header.upper()
+        hits = {num for num, short in cmdsets.items()
+                if len(short) > 2 and re.search(r"\b" + short + r"\b", h)}
+        return next(iter(hits)) if len(hits) == 1 else None
+
+    by_id = {}
+    block_set = {}                   # block index -> set number, when identified
+    for i, (header, blk) in enumerate(blocks):
+        own = set()
+        for rest, _ in blk:
+            cand = owner_sets(rest)
+            if len(cand) == 1:
+                own |= cand
+        if len(own) == 1:
+            block_set[i] = next(iter(own))
+        elif header_set(header) is not None:
+            block_set[i] = header_set(header)
+    # A block whose names carry no set prefix and whose header names no set is a
+    # *continuation* of the block above it -- the SDK writes "below 3 defines added by
+    # martin.wei" right after the set it extends.  Adopt the nearest preceding identified
+    # block only when the set numbers ascend through the gap: the file lists RM (63) first
+    # even though the enum order is ascending, so `"""Command ID code defination"""`
+    # (DUSS_MB_CMD_INVALID) sits between RM and Common with a backwards step on both sides
+    # and is left unnamed rather than guessed.  The one position-only guess this leaves is
+    # `"""A9"""` (SET_CAM_FORMAT_MODE), which adopts DM368 -- nothing on the wire confirms
+    # it, so treat that single name as inference, not fact.
+    for i, (header, blk) in enumerate(blocks):
+        if i in block_set or not blk:
+            continue
+        prev = next((block_set[j] for j in range(i - 1, -1, -1) if j in block_set), None)
+        nxt = next((block_set[j] for j in range(i + 1, len(blocks)) if j in block_set), None)
+        if prev is not None and (nxt is None or nxt > prev):
+            block_set[i] = prev
+    for i, (_header, blk) in enumerate(blocks):
+        num = block_set.get(i)
+        if num is None:
+            continue
+        for rest, val in blk:
+            cand = owner_sets(rest)
+            if len(cand) == 1:
+                num2 = next(iter(cand))
+            elif not cand:
+                num2 = num
+            else:
+                continue             # prefix matches several sets: do not guess
+            # Drop the block's own prefix so the label reads `RM/SHOOT_EVENT`, not
+            # `RM/RM_SHOOT_EVENT` -- the old prefix-matching path did this, and the
+            # doubled form is what the app-session table used to print.
+            pfx = prefixes.get(num2, "")
+            short = rest[len(pfx) + 1:] if pfx and rest.startswith(pfx + "_") else rest
+            by_id.setdefault((num2, val), short)
     return cmdsets, by_id
 
 

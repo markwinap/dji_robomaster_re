@@ -253,9 +253,11 @@ Steps, now closed:
            fully centred. Negative control `app_drive.pcap`: 323 frames, 0 bit-85, 0 `SHOOT_EVENT`.
 
         Tooling: `tools/pcap_cmds.py` names every command in a capture (`--list-cmds` dumps the whole
-        SDK table, `--grep`, `--frames`, `--dump`) and `tools/arm64_lib.py` does ELF64 symbol/string/
-        xref/disasm work without readelf. Both downstream ports are converted and re-pinned: the
-        TypeScript core and the C port now carry `cmd_type`, the crc8 and the 11-byte payload, with
+        SDK table — **748 named `(set, id)` pairs**, attributed by the SDK's own `""" … """` blocks
+        rather than by name prefix alone, see §1.3 — `--grep`, `--frames`, `--dump`) and
+        `tools/arm64_lib.py` does ELF64 symbol/string/xref/disasm work without readelf. Both
+        downstream ports are converted and re-pinned: the TypeScript core and the C port now carry
+        `cmd_type`, the crc8 and the 11-byte payload, with
         new golden fixtures of **54 real captured frames** (`packages/core/test/fixtures/v2-golden.txt`
         and `robomaster_3ds/tests/v2_golden.txt`) that must decode and re-encode byte-exactly. The
         stick and VIRTUAL_BUS frames we now emit are identical to the app's, crc8 included.
