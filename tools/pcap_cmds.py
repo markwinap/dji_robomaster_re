@@ -199,14 +199,20 @@ def main() -> None:
     print(f"{total} v2 frames, {len(per)} distinct cmdset/cmd, "
           f"{dur:.1f} s capture window\n")
     print(f"  {'set':>4s} {'cmd':>4s} {'n':>6s} {'app>':>6s} {'>app':>6s} "
-          f"{'Hz':>6s}  name")
+          f"{'Hz':>6s}  {'payload':>13s}  name")
     for (cs, ci), rec in sorted(per.items()):
         name = cmd_label(by_id, cs, ci)
         types = ",".join(f"{t:02x}" for t in sorted(rec["types"]))
         tag = name if name != f"cmd{ci:02x}" else "(unnamed)"
+        # Payload lengths, most common first.  This is the column that separates
+        # two commands sharing one id: `48/08` is 62 B of telemetry *and* 11 B of
+        # something else, and a single "63 B" label hid that for a whole note.
+        lens = "|".join(str(k) for k, _ in rec["lens"].most_common(3))
+        if len(rec["lens"]) > 3:
+            lens += f"+{len(rec['lens']) - 3}"
         print(f"  {cs:02x}  {ci:02x}  {rec['n']:6d} {rec['app_to_robot']:6d} "
               f"{rec['robot_to_app']:6d} {rate(rec):>6s}  "
-              f"{cmdsets.get(cs, '?')}/{tag}  cmd_type={types}")
+              f"{lens:>13s}  {cmdsets.get(cs, '?')}/{tag}  cmd_type={types}")
         if tag == "(unnamed)":
             same = [f"{cmdsets.get(c, '?')}/{n}" for c, n in sorted(by_cmd.get(ci, []))
                     if c != cs]
@@ -215,7 +221,7 @@ def main() -> None:
                                                if len(same) > 5 else "")
                 print(f"       {'':27s}same id in other sets: {shown}")
             for ah, n in rec["args"].most_common(3):
-                print(f"       {'':27s}arg x{n:<5d} {ah[:110]}")
+                print(f"       {'':41s}arg x{n:<5d} {ah[:110]}")
 
     if a.frames:
         print("\n-- every frame --")

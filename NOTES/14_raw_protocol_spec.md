@@ -256,7 +256,9 @@ between RM 63 and Common 0) unnamed instead of guessing. One position-only adopt
 sits between DM368 and hdvt. A name whose prefix matches several sets is left unnamed rather than
 guessed, and for those ids the census prints the same id in *other* sets as a candidate:
 `02/e4 CAMERA/(unnamed)` comes with `same id in other sets: RM/MEDIA_SOUND_RECOGNIZE_PUSH`, which is
-how an unnamed id gets identified without inventing a name.
+how an unnamed id gets identified without inventing a name. The full browsable census — every command
+the app uses on 10607, with counts, rates, payload lengths and what each one is — is
+[`18_app_command_table.md`](18_app_command_table.md).
 
 **What the app actually sends here** — plaintext, readable, no session key anywhere:
 
@@ -1048,6 +1050,28 @@ frame was not the variable. Three checks, in the order that paid off:
 AP-vs-STA mode was also checked and is **not** the gate: every verified actuation run in this note
 was already STA (`192.168.1.172`), and the app's own successful drive was AP (`192.168.2.1`). Mode
 changes the address, not the frame.
+
+**The app's send rate is gated by the same mask byte (VERIFIED, two captures).** The 34.15 Hz in the
+§1.3 census is a whole-capture average, not a rate. Measuring the median gap between consecutive
+`01/04` frames and bucketing it by the mask of the earlier frame:
+
+| mask | `app_all.pcap` | `app_drive.pcap` |
+|---|---|---|
+| 0 (idle) | 12.1 Hz (n=662) | 12.1 Hz (n=322) |
+| 1 | 48.4 Hz (n=494) | — |
+| 2 | 48.3 Hz (n=254) | — |
+
+Two independent captures agree on **12.1 Hz at rest** and the engaged sticks run at **~48 Hz**, with
+no capture gaps over 0.2 s in `app_drive.pcap` — the rate really is the app's, not tcpdump's. So the
+app sends the idle stick frame ~4x slower than an active one, and it never uses mask 3 (our gateway
+does). Two consequences:
+
+1. `robomaster_web`'s rate constants, chosen earlier as a convention, are now **confirmed by
+   measurement**: `STICK_HZ_ACTIVE = 50` and `STICK_HZ_IDLE = 11` (`packages/core/src/swv2.ts:547`)
+   against 48.4 Hz and 12.1 Hz observed. No change needed, and the gateway's fixed-rate sending is
+   proven to work at both rates.
+2. **Do not read a low `01/04` count in a capture as a lost link** — check the mask byte first. A
+   capture of an idle app session runs at 12 Hz by design.
 
 ### 1.10 Position and velocity telemetry on 10607 — the app's 1 Hz push, decoded (VERIFIED)
 

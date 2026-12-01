@@ -545,6 +545,17 @@ left below is calibration, channel coverage and ports, not getting a door open.
       and watch for `RM/SHOOT_EVENT` (`3f/50`) back — the gel blaster spinning up is the operator's
       confirmation. That promotes it from VERIFIED-correlated to VERIFIED, and it is the cheapest
       remaining protocol win: it is the only actuator on this transport besides the drivetrain.
+* [ ] **Close the eight unnamed ids in `18_app_command_table.md`.** The census names 27 of the 35
+      pairs the app uses; seven print `(unnamed)` because the SDK stops naming them (`02/e4`, `3f/03`,
+      `3f/0e`, `3f/1f`, `3f/59`, `3f/5b`, `3f/77`, `07/3f`). Two are worth the effort: **`3f/0e`** is
+      68 pushes at exactly 1 Hz with a **byte-identical** 20-byte payload
+      (`0000964400009644320032000000000000000000`) — if that is a heartbeat, our client should send
+      it and the "manage request is the only packet that allocates peer state" claim needs re-reading;
+      and **`3f/03`** is 1 Hz with only bytes 4 and 8 varying (LE u16: 838–842 and 2000–2012), which
+      smells like a battery/limit pair. Probe order: `pcap_cmds.py --grep <id>` to read every payload
+      → `sw_v2_client.py --manage --send 3f.0e` and watch for a reply → `arm64_lib.py` xref on
+      `libunitybridge.so`. The cross-set candidates the tool prints (`COMMON/COM_HEARTBEAT` for
+      `3f/0e`) are **GUESS** until one of those confirms them — the SDK reuses ids across sets.
 * [ ] **What happens when the DJI app and our client both stream `00/01`?** hdvt holds **one**
       stick state, so with two sources the last frame wins — but it is not known whether the mask
       limits which group a frame may overwrite or only which group hdvt reads. In particular, does
