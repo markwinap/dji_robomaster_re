@@ -209,25 +209,60 @@ Steps, now closed:
 * [x] **Capture the official app *driving* the robot on 10607 — the one missing artifact.**
         **Found.** The third attempt passed the motion gate (`drive3.pcap`, 40 000 packets,
         271.3 s, 236/262 samples above the floor) and the actuation frame was in it all along: it
-        **is** `00/01`, whose idle payload is just the all-centre stick set. Layout, channel
-        pairs, travel and the byte-1 engaged-stick mask are decoded, and the codec round-trips
-        **6131/6131** captured frames byte-for-byte. The §1.7 reading of `00/01` as a
-        keepalive is retracted. Full write-up: `14_raw_protocol_spec.md` §1.9.
+        **is** the SPECIAL-set stick frame — `SPECIAL/RM_CONTROL`, `cmd_set 0x01` + `cmd_id 0x04` —
+        whose idle payload is just the all-centre stick set. Layout, channel pairs, travel and the
+        byte-0 engaged-stick mask are decoded, and the codec round-trips **6131/6131** captured
+        frames byte-for-byte. The §1.7 reading of this frame as a keepalive is retracted. Full
+        write-up: `14_raw_protocol_spec.md` §1.9.
 * [x] **Confirm the mask gates actuation, and pin the axis mapping.** **Driven, and it moves.**
         Re-running `--stick-demo` with the mask derived from the offsets made the robot roll and the
         gimbal swing. Six forced-mask runs, each judged by telemetry spread rather than by eyes,
         show the mask **selects which channel group hdvt reads**: ch1 with mask 0 is dead
         (translation spread 0.000-0.020), ch1 with mask 2 is dead, ch6 with mask 1 is dead, and a
-        constant mask 3 drives every channel. **Bit 93 and the connect-time `40/*` burst are not
-        required** — the burst only subscribes telemetry, which is why an earlier burst-less run
+        constant mask 3 drives every channel. **The connect-time `40/*` burst is not required** — it
+        only subscribes telemetry, which is why an earlier burst-less run
         looked flat. Map, at ±660: **ch1 forward, ch0 strafe-left, ch6 yaw-clockwise, ch4
         gimbal-up**, cross-checked against telemetry offsets 27 (ch0) and 31 (ch1) and against ch4
         leaving the whole body IMU flat. Write-up and the gate table: `14_raw_protocol_spec.md` §1.9.
+ * [x] **Stop inferring the command set — extract it from the APK and fix the v2 header.** **Done
+        2026-12-01.** Two things came out of the official RoboMaster app (`android_apk/`, protocol
+        layer is `lib/arm64-v8a/libunitybridge.so`, not `classes.dex`/`libil2cpp.so`) plus the
+        on-robot SDK sources in `dji_sdk_src/robomaster/`:
+
+        1. **The v2 frame header is 11 bytes, not 10.** Byte 2 is the high bits of a **total** frame
+           length with bit 2 always set (not a protocol version), byte 3 is a **crc8** over bytes
+           0..2 (init `0x77`, reflected poly `0x8C`) and not a flags field, and bytes 8/9/10 are
+           `cmd_type` / `cmd_set` / `cmd_id`. Proof: the SDK's own builder
+           (`dji_sdk_src/robomaster/duss_event_msg.py:106-113`), `DjiProtocolEncoder::GetFullCmdId
+           @ 0x541acc` (`cmd_id[15:0] | cmd_set[23:16] | cmd_type[31:30]`), and **4199/4199 frames**
+           of a real app session checking out under `tools/pcap_cmds.py`.
+        2. **Every `TT/SS` label in these notes was (cmd_type, cmd_set)** — the cmd_id was being
+           counted as payload byte 0. So the actuation frame is `SPECIAL/RM_CONTROL` (`01/04`), the
+           telemetry is `VIRTUAL_BUS/DATA_ANALYSIS` (`48/08`), the keep-alive is `RM/SPECIAL_CONTROL`
+           (`3f/04`), and the stick payload is **11 bytes**: mask bits 0-1, channels at `8+11k`,
+           **bit 85 = fire**. The old "constant bit 2" and "bit 93 valid flag" were the cmd_id byte
+           `0x04` read as payload.
+        3. **Nothing on the wire changed**, so every live result stands: the old codec emitted
+           byte-identical frames, and its hardcoded `flags 0x20` happened to be `crc8(55 18 04)` —
+           copied from a capture rather than computed. The robot does not appear to validate that
+           crc8; the encoder now computes it anyway.
+        4. **Firing rides the stick payload.** Bit 85 is set in 155 of 2 322 app stick frames, in 9
+           contiguous runs, against **16** robot-pushed `RM/SHOOT_EVENT` (`3f/50`) in the same window, and the
+           app sends **zero** `RM/SHOOT_CMD`. 141 of the 155 are on mask 2 (right thumb) and 101 are
+           fully centred. Negative control `app_drive.pcap`: 323 frames, 0 bit-85, 0 `SHOOT_EVENT`.
+
+        Tooling: `tools/pcap_cmds.py` names every command in a capture (`--list-cmds` dumps the whole
+        SDK table, `--grep`, `--frames`, `--dump`) and `tools/arm64_lib.py` does ELF64 symbol/string/
+        xref/disasm work without readelf. Both downstream ports are converted and re-pinned: the
+        TypeScript core and the C port now carry `cmd_type`, the crc8 and the 11-byte payload, with
+        new golden fixtures of **54 real captured frames** (`packages/core/test/fixtures/v2-golden.txt`
+        and `robomaster_3ds/tests/v2_golden.txt`) that must decode and re-encode byte-exactly. The
+        stick and VIRTUAL_BUS frames we now emit are identical to the app's, crc8 included.
 * [x] **Put `sw_v2` control in the gateway so control + telemetry + video all ride 10607.**
         **Done 2026-12-01** (`robomaster_web` 61f2db1). The DUML v2 codec and the stick codec now
         live in core (`packages/core/src/swv2.ts`: `stickPack`/`stickUnpack`/`stickMaskOf`/
         `sticksFromVector`, `SwV2Session.stickPacket()`), and `SwV2Link` (renamed from
-        `SwV2MediaLink`) streams `00/01` at 50 Hz driving / 11 Hz at rest, mask 3, with an explicit
+        `SwV2MediaLink`) streams `01/04` at 50 Hz driving / 11 Hz at rest, mask 3, with an explicit
         at-rest frame on `stop()`. `drive` and `gimbal_speed` are routed **per command**: SDK
         `3f/21`/`04/0c` when that session is up, the app's stick frame when it is not, and `stop`
         clears both. Gimbal yaw is dropped on the stick path — there is no channel for it. One
@@ -241,7 +276,22 @@ Steps, now closed:
         **Still open: stick travel → speed is unmeasured.** The gateway's scale is full authority
         (±660 = 3.5 m/s / 600 deg/s), configurable with `--swv2-stick-scale[-z]`, and the live
         calibration drive (`npm run live:stick -- <robot ip>`, phases announced with a bell,
-        travel held to 0.6) has not been run yet — the robot was off.
+        travel held to 0.25) has now been **run and the robot drives** — but that run prints no
+        telemetry spreads, so the gain numbers still need a `--stick-calib` pass to read them.
+* [x] **Root-cause the "no actuation today" regression** — **closed: it was the WiFi link, not the
+        protocol.** A gateway drive and the previously-verified `--stick` command both left the robot
+        still, with the failed gateway capture already proven byte-perfect. Re-running the *same*
+        command minutes later drove immediately (translation spread 0.15/0.60, rotation 0.80) — at
+        the failing moment the robot answered **0 of 4** pings, later 4 of 4 at 20–36 ms. Three
+        hypotheses died in the process: the connect-time `40/*` burst is **not** a control-enable
+        (drives with it deliberately withheld, `t_noburst.pcap`), the stick payload has **no** enable
+        bit at all (byte 0 is exactly the mask, bits 2-7 and 86-87 zero in all 2 322 app frames —
+        the "bit 93" of an earlier reading was the cmd_id byte read as payload), and AP-vs-STA is
+        **not** one (every verified run was already STA). Also new from a fresh app capture: the app
+        drives at **34 Hz** with **mask 1/2**, **ch2/ch3/ch5 are never used**, and firing rides
+        **bit 85** of the stick payload. Full
+        write-up in `14_raw_protocol_spec.md` §1.9; the operational rule is **ping the robot before
+        blaming the protocol**, since the 99-packet window makes a lossy link look like a refusal.
 * [x] **The live actuation matrix on 10607** — **run, and it falsifies the routing
        hypothesis.** `tools/sw_v2_client.py --manage --send 3f/d1 --payload 01 --dst D` for
        `D` = `0x09`, `0x21`, `0xb0`, `0x04`, `0x28`, `0x01`, on type-4 and type-5: **no reply at
@@ -459,17 +509,35 @@ left below is calibration, channel coverage and ports, not getting a door open.
 * [ ] **Measure stick travel → speed.** The channel map and the mask gate are VERIFIED, the *gain*
       is not: nothing in the protocol reports the speed hdvt wanted from a deflected channel, so
       both downstream ports claim full authority (±660 = 3.5 m/s / 600 deg/s, the `3f/21` maxima) as
-      a documented convention, not a calibration. Run `robomaster_web`:
-      `npm run live:stick -- <robot ip> --hold 4 --settle 4` — it announces each phase, holds
-      travel to 0.6 (±396) so the motion stays judgeable, and prints the `40/48` telemetry spread
-      per phase. Feed the result back as the `--swv2-stick-scale[-z]` defaults and record the
-      numbers in `14_raw_protocol_spec.md` §1.9.
+      a documented convention, not a calibration. The gateway drive (`npm run live:stick -- <robot
+      ip> --drive --travel 0.25 --hold 2 --settle 5`) now **actuates** — confirmed by the operator on
+      2026-12-01 — but it prints no telemetry spreads, so it cannot produce the numbers. Use
+      `tools/sw_v2_client.py --manage --stick-calib` instead: it prints the `40/48` spread per phase,
+      which is the measurement. Keep travel at 0.25 (±165): full ±660 crosses 2 m of clear floor in
+      well under a second. Feed the result back as the `--swv2-stick-scale[-z]` defaults and record
+      the numbers in `14_raw_protocol_spec.md` §1.9.
+* [ ] **Ping before you debug.** A dead-looking robot is usually a link, not a protocol: on
+      2026-12-01 the *same* verified stick command was inert while the robot answered 0/4 pings and
+      drove immediately once it answered 4/4 (mean 20–36 ms, ~7% loss even when healthy). The 99-
+      packet window makes loss look like a refusal, and the flat `40/48` read is indistinguishable
+      from a protocol "no". Cheap order of operations: ping → drive with the official app (is the
+      robot refusing everyone?) → only then read frames. Optional next step if it recurs: capture
+      `logcat` **during a working drive** so hdvt's `req add false` / `duss_event_send() error:
+      -1001` spam can be marked benign once and ignored forever (currently INFERENCE).
 * [ ] **Decode ch2, ch3, ch5.** The three channels the app holds centred in every capture we hold,
-      including the driving one (`drive3.pcap`), so their meaning has never been exercised. Shooter
-      spin-up / fire is the obvious guess (**GUESS, untested**). Probe: drive with one channel
-      deflected at a time under mask 3 and watch the `40/48` shooter fields plus whether the wheel
-      spins. Worth doing before anyone wires a fire button to the stick path — today both ports
-      carry only drive, chassis yaw and gimbal pitch.
+      including the driving one (`drive3.pcap`, and now `app_all.pcap`: **0 of 2322** app stick
+      frames deflect them), so their meaning has never been exercised. Shooter spin-up is the
+      obvious guess (**GUESS, untested**). Firing itself is no longer open — it is **bit 85 of the
+      stick payload**, not a channel and not a separate frame (155 app frames in 9 runs against 16
+      robot `RM/SHOOT_EVENT`; the app sends zero `RM/SHOOT_CMD`). Probe: drive with one channel
+      deflected at a time under mask 3 and watch the `48/08` shooter fields plus whether the wheel
+      spins. Both ports now carry drive, chassis yaw, gimbal pitch and the fire bit; nothing wires a
+      channel to spin-up yet.
+* [ ] **Confirm bit 85 by sending it.** The fire reading is correlation from one capture, not a
+      driven test. Probe: `tools/sw_v2_client.py --host <robot> --stick "<centred>" --stick-fire`
+      and watch for `RM/SHOOT_EVENT` (`3f/50`) back — the gel blaster spinning up is the operator's
+      confirmation. That promotes it from VERIFIED-correlated to VERIFIED, and it is the cheapest
+      remaining protocol win: it is the only actuator on this transport besides the drivetrain.
 * [ ] **What happens when the DJI app and our client both stream `00/01`?** hdvt holds **one**
       stick state, so with two sources the last frame wins — but it is not known whether the mask
       limits which group a frame may overwrite or only which group hdvt reads. In particular, does

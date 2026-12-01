@@ -132,6 +132,22 @@ its own stream. In type-5, `ctr` is a plain per-packet counter and `rel_x` is pe
 state rather than a counter: it is 0 on the DUML control link (`0x1d44`) in one capture and
 a constant 96 on the media link (`0x71ec`) in the other.
 
+**Two packets in `app_all.pcap` break that invariant** (VERIFIED as an observation, and the
+only two in 14 406 packets across both app captures — 3 281 + 1 412 client→robot type-4,
+6 664 + 2 854 robot→client type-1, all of which otherwise re-encode byte-for-byte). Both are
+client→robot type-4 with `seq_field = 0`, and in both the declared `duml_len` disagrees with
+the bytes on disk: `4552` against 14 bytes present, and `0` against 1. Reading the first body
+backwards, its last two bytes are a valid `duml_len` of 0 and channel slots 1 and 2 are
+intact, so the extra bytes sit at the front of the body and only slot 0 is disturbed — and
+slot 0 is unusual in both: `tx != rx` with a non-zero third word (`0x00010035`,
+`0x00010003`) where every normal slot has `tx == rx` and `nak == 0`. Both follow a robot
+packet whose channel-0 `rx` counter had just advanced, and the robot's next two replies carry
+a non-zero third word in slot 0 as well. So this is the flow-control/nak path speaking a
+slightly different body shape, not a second frame layout (**INFERENCE**). Neither packet
+contains a parseable DUML frame and the stream continues normally afterwards, so nothing a
+client sends has to reproduce them — `--selftest` counts them as `app-malformed` rather than
+as a codec failure.
+
 **The manage request — the piece that gates everything.** A peer with no session gets
 silently ignored at any other packet type: `SW_Pro_Uav_Manage_Recv_Deal` is the only path
 that allocates the 0x94-byte peer session, and it requires header `type & 0x7f == 0`. The
@@ -174,25 +190,56 @@ rx ...  set=0x40 id=0x48 src=0x09 dst=0x02 crc=ok      attitude / position telem
 One manage request plus one type-4 request produced 101 CRC-verified DUML frames in ten
 seconds, including the `00/02` reply to our own `00/01`.
 
-**DUML v2 frame** — note this is *not* the §2 v1 codec; the header is 10 bytes, not 11:
+**DUML v2 frame** — note this is *not* the §2 v1 codec; the header is **11 bytes**, not 10 and not
+11+1:
 
 ```
 u8   0x55            sync
-u8   len             whole frame, sync + length byte + CRC included
-u8   0x04            protocol version
-u8   flags           0x20 phone->robot, 0x89 robot->phone (observed)
+u8   len_lo          low 8 bits of the TOTAL frame length (header + payload + crc16)
+u8   len_hi | 0x04   high 2 bits of that length, with bit 2 always set
+u8   crc8            over bytes 0x00..0x02 (init 0x77, reflected poly 0x8C)
 u8   from            sender host id  (0x02 = mobile, 0x01 = air/robot, 0x09 = dji_hdvt_uav)
 u8   to              destination host id
 u16  seq             per-direction counter
+u8   cmd_type        REQ 0x00, REQ+ack 0x40, ACK 0x80, ACK+ack 0xc0
 u8   cmd_set
 u8   cmd_id
-...  payload (len - 10)
-u16  crc             little-endian
+...  payload (len - 13)
+u16  crc16           little-endian
 ```
 
-`crc` = reflected CRC-16/CCITT (poly `0x1021`, reflected `0x8408`), **init `0x3692`**,
+Byte 2 is **not a protocol-version field**: the SDK writes `[pack_size & 0xff, (1<<10 | pack_size)
+>> 8]`, so bit 2 is a constant marker and only bits 8-9 of that byte are length. Byte 3 is **not
+flags**: it is a crc8 over the first three bytes, which is why phone→robot frames that begin
+`55 18 04` all carry `0x20` and robot→phone frames carrying the same payload carry a different byte
+(`crc8(55 18 04) = 0x20`, `crc8(55 13 04) = 0x03`). Bytes 8, 9 and 10 are **three** fields —
+`cmd_type`, `cmd_set`, `cmd_id` — and the length counts the whole frame, so a 24-byte stick frame
+carries an 11-byte payload, not 12.
+
+`crc16` = reflected CRC-16/CCITT (poly `0x1021`, reflected `0x8408`), **init `0x3692`**,
 xorout `0x0000`, over `frame[0 : len-2]`. The seed is not a guess: `dji_hdvt_uav` calls
 `duss_util_crc16_append(buf, len, 0x3692)`.
+
+**The proof is the SDK's own builder.** `dji_sdk_src/robomaster/duss_event_msg.py:106-113` computes
+`pack_size = length + HEAD_LEN + CRC_LEN` and writes exactly those two bytes; `DjiProtocolEncoder::
+GetFullCmdId @ 0x541acc` in the app's `libunitybridge.so` proves the 32-bit id is
+`cmd_id[15:0] | cmd_set[23:16] | cmd_type[31:30]`. `tools/pcap_cmds.py` checks the layout against
+**4199/4199 frames** of a real app session (`app_all.pcap`): every length field equals the datagram
+payload length, every byte 3 equals the computed crc8, and every crc16 verifies.
+
+**Why the old reading still worked.** Both encodings put the same bytes on the wire: the old
+`{cmd_set 0x00, cmd_id 0x01, flags 0x20, payload 04 …}` and the new
+`{cmd_type 0x00, cmd_set 0x01, cmd_id 0x04, payload …}` are byte-identical, because the old `flags`
+value `0x20` *is* `crc8(55 18 04)` — it was copied out of a capture rather than computed. So every
+live actuation and video result in this note stands; only the names change. The robot evidently does
+not check that crc8 (our frames were answered with the junk byte), but the encoder now computes it.
+
+**Shorthand used below.** Sections §1.3–§1.8 label frames `TT/SS`, which is **(cmd_type,
+cmd_set)** — the command id was the byte counted as payload byte 0. So `00/01` is the SPECIAL set
+sent as REQ (id `0x04` = RM_CONTROL, the stick frame), `00/3f` is the RM set as REQ (id `0x04` =
+SPECIAL_CONTROL, the 1 Hz keep-alive), and `40/48` is VIRTUAL_BUS as REQ+ack (id `0x08` =
+DATA_ANALYSIS, the telemetry). `tools/pcap_cmds.py <pcap>` prints the full named census for any
+capture; `--list-cmds` dumps the whole SDK table.
 
 **What the app actually sends here** — plaintext, readable, no session key anywhere:
 
@@ -616,6 +663,14 @@ such a capture. §1.7 closes most of it.
 
 ### 1.7 The app's session, captured on the robot itself (VERIFIED on the wire)
 
+> **Read with §1.9.** This section was written before the header was corrected and before anyone
+> drove the robot during a capture, so two of its readings are wrong and are kept here as the
+> record: the "12 B" payloads are **11 B** (the extra byte was the cmd_id — the idle constant is
+> `0000042000010840000210`, not `040000042000010840000210`), and the `00/01` frame it calls a
+> "periodic client advertisement/keepalive" **is the stick frame**, sitting at its all-centre idle
+> value because the robot was not being driven. The `TT/SS` labels are (cmd_type, cmd_set); see the
+> shorthand note in §1.3.
+
 First capture taken **on the S1** rather than on a third-party client, so it sees the real app
 end to end: `tcpdump -s 0 -i wlan0 -w /data/local/tmp/drive.pcap`, 26 651 packets over 70.8 s,
 phone `192.168.2.20` → robot AP `192.168.2.1`. Analysis:
@@ -718,32 +773,42 @@ Also fixed in `--inventory`: the uniqueness column printed `>=1` whenever a shap
 512 frames, even when every payload was identical. `unique=1` on a shape with 6569 frames *is*
 the headline result, and it was being rendered as if it were an uncounted floor.
 
-### 1.9 The actuation frame — `00/01` **is** the stick frame (VERIFIED on the wire)
+### 1.9 The actuation frame — `SPECIAL/RM_CONTROL` (`01/04`) **is** the stick frame (VERIFIED on the wire)
 
 The first capture that passed the §1.8 motion gate (`drive3.pcap`: 40 000 packets, 271.3 s,
 verdict **MOVED** — 236 of 262 telemetry samples above 0.05) settles §1.7's open question. The
-frame was there all along; it is the same `00/01` shape, and its idle payload is simply the
-all-centre stick set. **The §1.7 INFERENCE that `00/01` is a keepalive is wrong**, and so is the
-earlier reading of byte 1 as a "mode 0-3" field.
+frame was there all along; it is the same shape, and its idle payload is simply the all-centre
+stick set. **The §1.7 INFERENCE that this frame is a keepalive is wrong**, and so is the earlier
+reading of byte 1 as a "mode 0-3" field.
 
-**Shape (VERIFIED).** DUML `00/01`, flags `0x20`, `from 0x02` (mobile) → `to 0x09`
-(`dji_hdvt_uav`), inside a **type-4** packet, frame `seq` incrementing per frame. 6131 frames in
-the capture, 512+ unique payloads, **22.6 Hz** average — 11 Hz idle, ~50 Hz while driving. The
-app sends nothing else at stick rate, so this is the actuation path.
+> **Naming correction (2026-12-01).** Everything in this section used to be written `00/01`, with
+> `flags 0x20`. That was the §1.3 header misread: the pair is **(cmd_type `0x00`, cmd_set `0x01`)**
+> and the cmd_id `0x04` was being counted as payload byte 0. The frame is
+> **`DUSS_MB_CMDSET_SPECIAL` / `DUSS_MB_CMD_SPECIAL_RM_CONTROL`** — `cmd_set 0x01`, `cmd_id 0x04`,
+> sent as a plain REQ. `tools/pcap_cmds.py` names it; the SDK's own builder
+> (`dji_sdk_src/robomaster/duss_event_msg.py:106-113`) fixes the layout. The wire bytes are
+> unchanged, which is why every live test in this section still worked.
 
-**Layout (VERIFIED, 12 bytes, LSB-first).** Seven **11-bit** channels starting at bit
-`16 + 11*k`, centre **1024**. Bits 0-15 are a header: byte 0 is `0x04` in all 6131 frames, byte 1
-is the mask below. Bit 93 is a flag, bits 94-95 are zero in every frame. That the channels are
-11-bit LSB-first is confirmed arithmetically by the idle constant
-`040000042000010840000210`: its set bits are 2, 26, 37, 48, 59, 70, 81, 92 — step 11 from 26, and
-each is the 1024 bit of one channel.
+**Shape (VERIFIED).** `cmd_type 0x00`, `cmd_set 0x01`, `cmd_id 0x04`, `from 0x02` (mobile) →
+`to 0x09` (`dji_hdvt_uav`), inside a **type-4** packet, frame `seq` incrementing per frame. 6131
+frames in the capture, 512+ unique payloads, **22.6 Hz** average — 11 Hz idle, ~50 Hz while
+driving. The app sends nothing else at stick rate, so this is the actuation path.
+
+**Layout (VERIFIED, 11 bytes = 88 bits, LSB-first).** Seven **11-bit** channels starting at bit
+`8 + 11*k`, centre **1024**. Bits 0-1 are the mask below; bits 2-7 are zero in every frame; **bit
+85 is the fire button** (see the fire subsection); bits 86-87 are zero. That the channels are
+11-bit LSB-first is confirmed arithmetically by the idle constant `0000042000010840000210`: its
+set bits are 25, 36, 47, 58, 69, 80 — step 11 from 25, and each is the 1024 bit of one channel
+(ch0 and ch1 contribute the shared low bits of byte 2). The old 12-byte reading, with channels at
+`16 + 11*k` and a "constant bit 2", was the cmd_id byte `0x04` prepended to the payload: bit 2 is
+bit 2 of `0x04`, and the "bit 93" flag was bit 81 of the 11-byte view, i.e. ch6's 1024 bit.
 
 **Channels (VERIFIED).** Only ch0, ch1, ch4 and ch6 ever leave centre, and they move in
 **co-deflected pairs** `(0,1)` and `(4,6)` — the two on-screen sticks. ch2, ch3 and ch5 sit at
 1024 always. Full app travel is `1024 ± 660` (observed min 364, max 1684).
 
-**Byte 1 is a 2-bit engaged-stick mask (VERIFIED by cross-tab over all 6131 frames).** bit0 =
-the ch0/ch1 stick is being held, bit1 = the ch4/ch6 stick is. Cross-tab of the mask against
+**Byte 0 bits 0-1 are a 2-bit engaged-stick mask (VERIFIED by cross-tab over all 6131 frames).**
+bit0 = the ch0/ch1 stick is being held, bit1 = the ch4/ch6 stick is. Cross-tab of the mask against
 "which pair is deflected":
 
 | mask | ch0/ch1 centred | ch0/ch1 deflected | ch4/ch6 centred | ch4/ch6 deflected |
@@ -757,17 +822,24 @@ The mask **leads** the deflection — it is set the moment a finger touches and 
 after release, so mask≠0 with centred channels is normal. What never happens is a deflected
 channel with its mask bit clear: **3146/3146** mask-0 frames have ch0 and ch1 at centre.
 
-**Bit 93 is an independent flag, not a duplicate of the mask (VERIFIED).** It is set in
-**0 of 3146** mask-0 frames and in 549 of 550 mask-3 frames, but it is uncorrelated with packet
-type (all these frames are type 4) and with whether the payload changed from the previous frame,
-so it is not a delta marker. Treat it as a stick-enable.
+**Bit 85 is the fire button (VERIFIED-correlated; live test owed).** In `app_all.pcap` — one
+session in which the operator drove and then pressed the fire button — **155 of 2 322** stick
+frames set bit 85, and they arrive in **9 contiguous runs** — lengths 5, 1, 2, 10, 6, 6, 8, 45,
+72 frames, the longest about 2 s at the app's 34 Hz. In the same window the robot pushes **16 `RM/SHOOT_EVENT` frames** (`cmd_set 0x3f`,
+`cmd_id 0x50`, payload `0000803f0100`) — the only 16 in the whole capture. The counts match the
+runs, and the app sends **zero** `RM/SHOOT_CMD` (`3f/51`) frames, so the shot is commanded through
+the stick frame. Supporting detail: **141 of the 155** set-bit frames are on **mask 2** (the
+ch4/ch6 stick held — the right thumb, where the fire button sits) and **101 of them are fully
+centred**, i.e. the bit is independent of the mask and of the channels. The negative control is
+`app_drive.pcap`: 323 stick frames, **0** with bit 85, and **0** `SHOOT_EVENT`. Not yet promoted to
+VERIFIED because it has not been driven: `--stick-fire` sends it and watches for `3f/50` back.
 
 **The mask gates actuation (VERIFIED live, six runs).** `tools/sw_v2_client.py --stick-demo` replayed
-the exact frame shape at 50 Hz and the robot **answered** — manage acked, `40/48` telemetry streamed,
-and the robot replied to our `00/3f` — but stayed completely still, confirmed by the operator. That
-run sent `mask=0, bit93=1`, a combination the app **never emits** (0 of 6131). Re-running with the
-mask derived from the offsets made the robot drive and the gimbal move. Four forced-mask runs then
-closed the semantics, each judged by telemetry spread rather than by eyes:
+the exact frame shape at 50 Hz and the robot **answered** — manage acked, `48/08` telemetry streamed,
+and the robot replied to our `3f/04` — but stayed completely still, confirmed by the operator. That
+run sent `mask=0` with a deflected channel, a combination the app **never emits** (0 of 6131).
+Re-running with the mask derived from the offsets made the robot drive and the gimbal move. Four
+forced-mask runs then closed the semantics, each judged by telemetry spread rather than by eyes:
 
 | sent | result |
 |---|---|
@@ -775,14 +847,17 @@ closed the semantics, each judged by telemetry spread rather than by eyes:
 | ch1 deflected, mask **2** (the other stick's bit) | translation spread **0.000** — dead |
 | ch6 deflected, mask **1** (the other stick's bit) | rotation spread **0.001-0.008** — dead |
 | ch1 / ch6 / ch0 deflected, mask **3** always | 0.65 / rot 0.70 / 1.53 — **drives** |
-| ch1 deflected, **bit 93 cleared** | drives |
 | **no** connect-time `40/*` burst replayed | drives |
 
 So the mask is not a mere "stick down" flag: **it selects which channel group hdvt reads**, and a
 mismatched bit is as dead as zero. A constant `mask=3` drives every channel, so a client does not
-have to track which stick the app would be holding. Bit 93 and the `40/*` setup burst are **not**
-required — the burst only subscribes telemetry (`40/48` stops flowing without it), which is why an
-earlier run without it looked flat.
+have to track which stick the app would be holding. The connect-time `40/*` burst is **not**
+required either — it only subscribes telemetry (`48/08` stops flowing without it), which is why an
+earlier run without it looked flat. That last row was later **re-verified on a fresh session with
+the burst deliberately withheld** (`t_noburst.pcap`, 2026-12-01): forward drove (translation spread
+0.15/0.60) and yaw spun (rotation spread 0.80) with no `40/*` replayed at all, so the burst is
+telemetry-subscribe only. See the failure write-up at the end of this section before blaming a
+missing setup burst for a dead robot.
 
 **Channel map and signs (VERIFIED live, operator-observed).** Offsets are from centre 1024; app
 travel is ±660.
@@ -794,7 +869,7 @@ travel is ±660.
 | ch6 | chassis yaw | rotates **clockwise** (seen from above) | bit1 |
 | ch4 | gimbal pitch | tilts the head **up** | bit1 |
 
-Two independent checks agree with the observation. In the `40/48` 63-byte telemetry, float offset
+Two independent checks agree with the observation. In the `48/08` DATA_ANALYSIS 63-byte telemetry, float offset
 **27** moves only under ch0 and offset **31** only under ch1, while ch6 moves the rotation set
 (39/43) and leaves 27/31 flat, and ch4 leaves the **entire body IMU flat** — which is what a
 gimbal-only command must do. The ch6 sign was pinned by driving forward while spinning: `ch1+ &
@@ -828,8 +903,8 @@ sign flip — **there is no gimbal-angle feedback on this transport**.
 **Tooling.** `tools/sw_v2_client.py` gained `build_stick_payload()` / `parse_stick_payload()` /
 `stick_mask()`, `--stick-decode <pcap>` (round-trips every captured frame: **6131/6131, zero
 failures**, and reproduces the idle constant byte-for-byte), and live `--stick SPEC` /
-`--stick-demo` at `--stick-hz`, with `--stick-mask` and `--stick-no-valid` to probe the two flags
-and `--stick-setup <pcap>` to replay the app's connect-time `40/*` burst first. `--stick-calib` runs
+`--stick-demo` at `--stick-hz`, with `--stick-mask` to force the gate bits and `--stick-fire` to set
+bit 85, plus `--stick-setup <pcap>` to replay the app's connect-time `40/*` burst first. `--stick-calib` runs
 the slow announced sequence (`CALIB_STICK`: 4 s per phase, 4 s settle, terminal bell at each
 boundary) used for the mapping above.
 
@@ -837,7 +912,8 @@ boundary) used for the mapping above.
 frame: `robomaster_web` (TypeScript — `packages/core/src/swv2.ts`, used by its gateway and portal)
 and `robomaster_3ds` (C — `src/swv2.{h,c}`, a handheld controller). Both are pinned to this tool's
 codec by generated golden vectors (`robomaster_web`: `packages/core/test/gen_golden_stick.py` →
-`fixtures/stick-golden.txt`, 64 cases; `robomaster_3ds`: `tests/gen_golden_swv2.py`), so regenerate
+`fixtures/stick-golden.txt`, 65 cases, plus `fixtures/v2-golden.txt`, 54 real captured frames;
+`robomaster_3ds`: `tests/gen_golden_swv2.py` + `tests/v2_golden.txt`), so regenerate
 those if the codec here ever changes. Four rules that are *policy*, not wire format, and where a
 port may legitimately differ:
 
@@ -860,10 +936,68 @@ port may legitimately differ:
   and the effective cadence while driving is `ackHz + stickHz`.
 
 **Untested, and it matters for safety: two stick sources at once.** hdvt has one stick state, so if
-the DJI app and a third-party client both stream `00/01`, the last frame wins — but whether the
+the DJI app and a third-party client both stream `01/04`, the last frame wins — but whether the
 mask limits what a frame may overwrite, or only which group hdvt reads, has not been probed. A
 mask-0 idle frame from a client that is *not* driving may leave the app's stick live, or may clear
 it; nobody knows. Before driving with the app open on the same robot, settle this (§8).
+
+**The app's own driving frames, from a capture that also caught its connect (VERIFIED on the wire,
+`app_all.pcap`, 2026-12-01).** The robot was driven from the official app for ~40 s while tcpdump
+ran on the robot with `udp and not (src port 10607 and udp[14] == 2)` — 10 121 packets, and this is
+the first capture that holds an app **connect burst** and app **driving** in one file. 2322 stick
+frames over 67.8 s: 11 Hz at rest, **34 Hz while driving** (not 50 Hz — our rate is above the
+app's, which is allowed but explains why our session pushes more video). Everything the earlier
+cross-tab said holds up, with three additions:
+
+- The app drives with **mask 1** (left stick: ch0/ch1) or **mask 2** (right stick: ch4/ch6) — it
+  emits mask 3 only rarely. So mask 3 is a legal superset, not the app's convention.
+- **There is no constant bit and no valid flag.** Byte 0 of every app stick frame is exactly the
+  mask, bits 2-7 and 86-87 are zero in all 2 322 frames. The "constant bit 2" and "bit 93" of the
+  earlier reading were the cmd_id byte `0x04` counted as payload — see the layout note above. A
+  client that sets nothing but the mask matches the app exactly.
+- **ch2, ch3 and ch5 are never touched** — 0 of 2322 frames deflect them. Whatever the shooter and
+  the remaining axes are, they do not ride the stick payload.
+- The connect burst is 18 distinct frames in the first 2.8 s, all **type 5**: `40/00`→0x28 (incl.
+  five `4f01…` frames with a LE counter), `40/3f`→0x28/0x09/0x03/0xa9, `40/48`→0x09 (the 48-byte
+  subscribe, sent twice, plus a 16-byte variant), `40/07`→0x07 (`304d58…`), `00/3f`→0x09, and a
+  `40/02`→0x01 time sync. `--stick-setup app_all.pcap` replays exactly this set.
+- **Firing rides the stick payload: bit 85.** This capture is what resolved it. The first reading —
+  "no dedicated frame, so the fire command is not on this path" — was right that there is no separate
+  command and wrong about the conclusion. The app sends **zero** `RM/SHOOT_CMD` (`3f/51`); the fire
+  signal is **bit 85 of the stick payload**, set in 155 frames in 9 runs, against **16**
+  robot-pushed `RM/SHOOT_EVENT` (`3f/50`) frames in the same window. See the fire subsection above;
+  the live send-back test is still owed.
+
+**A no-actuation incident, and the diagnosis that actually applies (VERIFIED live).** A gateway
+drive run and a control run with the previously-verified `--stick` command both left the robot
+**completely still**, while the byte-identical frames from earlier the same day had driven it. The
+capture of the failed gateway run (`cap_gw.pcap`) was already proven correct — 1169 stick frames,
+`0x02→0x09`, `cmd_type 0x00` / `cmd_set 0x01` / `cmd_id 0x04`, type 4, mask 3, clean seq, payloads
+matching the golden vectors — so the
+frame was not the variable. Three checks, in the order that paid off:
+
+1. **Link quality first.** At that moment `192.168.1.172` answered **0 of 4** pings; minutes later
+   the same address answered 4 of 4 at 20–36 ms, and the *same* command then drove immediately
+   (translation spread 0.15/0.60, rotation spread 0.80). The transport is a 99-packet sliding
+   window in which the stick frame is also the ack (§1.4.1), so a lossy WiFi link starves the
+   window and hdvt never sees a stick — the failure looks exactly like a protocol refusal.
+   **Measure the link before reading any more protocol.** Even in the healthy state this link runs
+   ~7% loss and 34 ms mean, so a client should expect window stalls and should not treat a flat
+   telemetry read as a protocol answer.
+2. **Robot state second.** The app driving the same robot at the same moment is the cheapest control
+   experiment: if the app moves it, the robot is fine and the client/session is the variable; if the
+   app cannot move it either, stop probing the wire and look at the robot.
+3. **logcat last, and distrust it.** During the failed run hdvt (`pid 232`) spammed
+   `rm_db: hdvt_sub_data_init 0`, `rm_db: req add false`, `duss_event_send() error: -1001` and
+   `[FATAL][GetPubNode] node id 0x0028 not exist`, and `dji_sw_uav` logged
+   `net_broadcast_session: socket send error Invalid argument`. **INFERENCE, not yet verified:**
+   this is background noise rather than the refusal, because the same session drives fine minutes
+   later — but logcat was not re-captured during a working drive, so treat it as unproven and do
+   not chase `-1001`.
+
+AP-vs-STA mode was also checked and is **not** the gate: every verified actuation run in this note
+was already STA (`192.168.1.172`), and the app's own successful drive was AP (`192.168.2.1`). Mode
+changes the address, not the frame.
 
 ---
 
@@ -1439,13 +1573,18 @@ decoded frames, full 0–255 luma range), the encoder is Main@L4.1 25 fps with 5
 and a 45-frame rolling intra refresh and **no IDR**, and flow control is a 99-packet
 stop-and-wait window driven by the type-4 ack's channel slot 0. The `1d f8` `00/3f` family is
 the app's own encrypted side channel and never appears in a third-party session (§1.4.4). Finally,
-§1.9 settles the artifact §1.7–§1.8 were chasing: **`00/01` is the stick frame** — 12 bytes, seven
-LSB-first 11-bit channels at bit `16+11k` centred on 1024, only ch0/ch1 and ch4/ch6 ever moving as
-co-deflected pairs, ±660 app travel, and a byte-1 **engaged-stick mask** (bit0 = ch0/ch1 held,
-bit1 = ch4/ch6 held) cross-tabbed across 6131 frames. The codec round-trips all 6131. The mask is
-**VERIFIED to gate actuation**, and it selects the channel group: mask 0 or a mismatched bit is dead
-flat in the telemetry, mask 3 drives everything, and bit 93 and the connect-time `40/*` burst are
-not required. Live channel map: **ch1 forward, ch0 strafe-left, ch6 yaw-clockwise, ch4 gimbal-up**,
+§1.9 settles the artifact §1.7–§1.8 were chasing: **`SPECIAL/RM_CONTROL` (`01/04`) is the stick
+frame** — 11 bytes, seven LSB-first 11-bit channels at bit `8+11k` centred on 1024, only ch0/ch1 and
+ch4/ch6 ever moving as co-deflected pairs, ±660 app travel, and a byte-0 **engaged-stick mask**
+(bit0 = ch0/ch1 held, bit1 = ch4/ch6 held) cross-tabbed across 6131 frames. The codec round-trips
+all 6131. The mask is **VERIFIED to gate actuation**, and it selects the channel group: mask 0 or a
+mismatched bit is dead flat in the telemetry, mask 3 drives everything, and the connect-time `40/*`
+burst is not required. **Bit 85 is the fire button** (155 app frames in 9 runs against 16 robot
+`RM/SHOOT_EVENT`; live send-back test still owed). The v2 header is **11 bytes**, its length field is
+the **total** frame length, byte 3 is a **crc8** over bytes 0..2, and cmd_type/cmd_set/cmd_id are
+three separate bytes — verified against 4199/4199 frames of a real app session, and the reason the
+older `TT/SS` shorthand in this note hides the command id. Live channel map: **ch1 forward, ch0
+strafe-left, ch6 yaw-clockwise, ch4 gimbal-up**,
 at ±660, cross-checked against telemetry offsets 27/31. One 10607 session carries all three —
 actuation, telemetry and 720p video — because a stick frame is also the flow-control ack.
 **Still unmeasured on that path:** the stick *gain* — no field reports the speed hdvt wanted, so

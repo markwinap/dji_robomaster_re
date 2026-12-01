@@ -64,6 +64,7 @@ import argparse
 import collections
 import functools
 import operator
+import os
 import random
 import re
 import socket
@@ -78,7 +79,7 @@ LINK_ID = 0x441D
 LINK_ID_MEDIA = 0x71EC
 MAGIC = b"\x44\x1d"
 SYNC = 0x55
-PROTO = 0x04
+LEN_MARKER = 0x04        # frame byte 2: bit 10 of the 10-bit length, always set
 CRC_POLY_REF = 0x8408
 CRC_INIT = 0x3692
 HDR_LEN = 8
@@ -139,6 +140,35 @@ def xor8(data: bytes) -> int:
     return functools.reduce(operator.xor, data, 0)
 
 
+CRC8_POLY_REF = 0x8C          # normal 0x31 -- same reflected family as the crc16
+CRC8_INIT = 0x77              # DUSS_MB_PACKAGE_V1_CRCH_INIT
+
+
+def _crc8_table():
+    t = []
+    for i in range(256):
+        c = i
+        for _ in range(8):
+            c = (c >> 1) ^ (CRC8_POLY_REF if c & 1 else 0)
+        t.append(c)
+    return bytes(t)
+
+
+_CRC8_TABLE = _crc8_table()
+
+
+def crc8(data: bytes, init: int = CRC8_INIT) -> int:
+    """Header checksum over the first three frame bytes.
+
+    Matches the firmware's table in dji_sdk_src/robomaster/duml_crc.py byte for
+    byte, and 4122/4122 frames of a real app session carry it at offset 3.
+    """
+    crc = init
+    for b in data:
+        crc = _CRC8_TABLE[crc ^ b]
+    return crc
+
+
 # --------------------------------------------------------------- seq_field helpers
 def seq_field(seq13: int, flags: int = 0) -> int:
     """The u16 at header offset 4: 13-bit counter in bits 3..15, 3 flag bits below.
@@ -154,36 +184,116 @@ def seq_of(field: int) -> int:
 
 
 # ------------------------------------------------------------------- DUML frames
+#
+# THE HEADER IS 11 BYTES, AND THE THREE BYTES AFTER THE SEQUENCE NUMBER ARE THE
+# EASY PART TO GET WRONG.  From the firmware's own builder, `pack()` in
+# dji_sdk_src/robomaster/duss_event_msg.py:113:
+#
+#   55 | len_lo | len_hi | crc8 | src | dst | seq16 | cmd_type | cmd_set | cmd_id | payload | crc16
+#    0     1        2        3     4     5    6  7       8          9        10
+#
+#   byte 2  is not a protocol field: the length is 10 bits and bit 10 is always
+#           set, so byte 2 == 0x04 for any frame under 256 bytes.  It looked like
+#           a `proto` constant because it always was one.
+#   byte 3  is crc8 over bytes 0..2 (init 0x77), NOT a flags byte.
+#   byte 8  cmd_type: REQ 0x00, REQ+ack 0x40, ACK 0x80, ACK+ack 0xc0 -- this is
+#           the byte that only ever showed 00/40/80/c0 in captures.
+#   byte 9  cmd_set: 0x01 SPECIAL (the stick), 0x3f RM, 0x48 virtual bus,
+#           0x02 camera, 0x07 wifi, 0x0a vision, 0x00 common.
+#   byte 10 cmd_id: the command inside the set.
+#
+# This tool read the header as 10 bytes (cmd_set at 8, cmd_id at 9) and so did
+# NOTES/14, which is why every command in a capture looked unnamed and why the
+# stick frame seemed app-proprietary.  Read correctly, 00/01 is cmd_type REQ +
+# cmd_set SPECIAL and the cmd_id behind it is 0x04 =
+# DUSS_MB_CMD_SPECIAL_RM_CONTROL -- the stick frame is a documented SDK command.
+# Verified on 4122/4122 frames of a real app session: byte 3 equals the crc8 in
+# every frame, and the 10-bit length equals the frame length in every frame.
+# packages/core/src/frame.ts and the 3DS port already had this right; this file
+# did not.
+CMD_TYPE_REQ = 0x00
+CMD_TYPE_REQ_ACK = 0x40
+CMD_TYPE_ACK = 0x80
+CMD_TYPE_ACK_ACK = 0xC0
+CMD_TYPE_NAMES = {CMD_TYPE_REQ: "REQ", CMD_TYPE_REQ_ACK: "REQ+ack",
+                  CMD_TYPE_ACK: "ACK", CMD_TYPE_ACK_ACK: "ACK+ack"}
+FRAME_HDR_LEN = 11
+
+
+# The firmware's own vocabulary, read straight out of the Python SDK that ships on
+# the robot.  Naming commands from these constants means a note can never drift from
+# what the firmware calls them.
+CMDSET_PY = os.path.join(os.path.dirname(__file__), "..",
+                         "dji_sdk_src", "robomaster", "duml_cmdset.py")
+# cmdset constant name -> prefix of its cmd constants, where they differ
+CMD_PREFIX_ALIAS = {"VIRTUAL_BUS": "VBUS", "ROBOTIC_ARM": "ROBOTIC"}
+
+
+def load_cmd_names(path: str = CMDSET_PY):
+    """Parse the SDK constants into (number -> cmdset name, (set, id) -> cmd name)."""
+    if not os.path.exists(path):
+        return {}, {}
+    text = open(path, encoding="utf-8", errors="replace").read()
+    consts = {}
+    for name, val in re.findall(r"^([A-Z][A-Z0-9_]*)\s*=\s*(0[xX][0-9a-fA-F]+|\d+)\s*$",
+                                text, re.M):
+        consts[name] = int(val, 0)
+    cmdsets, prefixes = {}, {}
+    for name, val in consts.items():
+        if not name.startswith("DUSS_MB_CMDSET_"):
+            continue
+        short = name[len("DUSS_MB_CMDSET_"):]
+        cmdsets[val] = short
+        prefixes[val] = CMD_PREFIX_ALIAS.get(short, short)
+    by_id = {}
+    for name, val in consts.items():
+        if not name.startswith("DUSS_MB_CMD_") or name.startswith("DUSS_MB_CMDSET_"):
+            continue
+        rest = name[len("DUSS_MB_CMD_"):]
+        for num, pfx in prefixes.items():
+            if pfx and rest.startswith(pfx + "_"):
+                by_id[(num, val)] = rest[len(pfx) + 1:]
+                break
+    return cmdsets, by_id
+
+
+def cmd_label(by_id: dict, cmd_set: int, cmd_id: int) -> str:
+    return by_id.get((cmd_set, cmd_id)) or f"cmd{cmd_id:02x}"
+
+
 def build_frame(cmd_set: int, cmd_id: int, payload: bytes = b"",
                 src: int = 0x02, dst: int = 0x09, seq: int = 0,
-                flags: int = 0x20) -> bytes:
-    body = bytes([SYNC, 0, PROTO, flags, src, dst]) + struct.pack("<H", seq & 0xFFFF)
-    body += bytes([cmd_set, cmd_id]) + payload
-    body = body[:1] + bytes([len(body) + 2]) + body[2:]
+                cmd_type: int = CMD_TYPE_REQ_ACK) -> bytes:
+    body = bytes([SYNC, 0, 0, 0, src, dst]) + struct.pack("<H", seq & 0xFFFF)
+    body += bytes([cmd_type, cmd_set, cmd_id]) + payload
+    total = len(body) + 2                       # + crc16
+    body = (body[:1] + bytes([total & 0xFF, 0x04 | (total >> 8)]) + body[3:])
+    body = body[:3] + bytes([crc8(body[:3])]) + body[4:]
     return body + struct.pack("<H", crc16(body))
 
 
 def parse_frames(buf: bytes):
     """Yield (dict, consumed) for every DUML v2 frame at the head of buf."""
     i = 0
-    while i + 4 <= len(buf):
+    while i + FRAME_HDR_LEN <= len(buf):
         if buf[i] != SYNC:
             return
-        ln = buf[i + 1]
-        if ln < 10 or i + ln > len(buf):
+        ln = buf[i + 1] | ((buf[i + 2] & 0x03) << 8)
+        if ln < FRAME_HDR_LEN + 2 or i + ln > len(buf):
             return
         frame = buf[i:i + ln]
         want = struct.unpack_from("<H", frame, ln - 2)[0]
         yield {
             "len": ln,
-            "proto": frame[2],
-            "flags": frame[3],
+            "len_ok": bool(buf[i + 2] & 0x04),   # the always-set bit-10 marker
+            "crc8_ok": crc8(frame[:3]) == frame[3],
             "from": frame[4],
             "to": frame[5],
             "seq": struct.unpack_from("<H", frame, 6)[0],
-            "cmd_set": frame[8],
-            "cmd_id": frame[9],
-            "payload": frame[10:ln - 2],
+            "cmd_type": frame[8],
+            "cmd_set": frame[9],
+            "cmd_id": frame[10],
+            "payload": frame[FRAME_HDR_LEN:ln - 2],
             "crc_ok": crc16(frame[:-2]) == want,
         }, ln
         i += ln
@@ -219,33 +329,53 @@ T_MANAGE_ALT = 0x80
 # control one apart from link_id and the random seq_field — same QoS tail.  Verified
 # by --selftest against the capture.
 
-# ------------------------------------------------------- the actuation frame: 00/01
-# Captured on the robot while the official app drove it (NOTES/14 §1.9): DUML
-# cmd_set 0x00 / cmd_id 0x01, flags 0x20, from 0x02 (mobile) to 0x09
-# (dji_hdvt_uav), carried in a **type-4** packet, one frame per stick sample at
-# ~50 Hz while driving (11 Hz when idle).  The payload is exactly 12 bytes:
+# ------------------------------------- the actuation frame: SPECIAL / RM_CONTROL
+# Captured on the robot while the official app drove it (NOTES/14 §1.9): cmd_type
+# REQ (0x00), cmd_set SPECIAL (0x01), cmd_id 0x04 =
+# DUSS_MB_CMD_SPECIAL_RM_CONTROL, from 0x02 (mobile) to 0x09 (dji_hdvt_uav),
+# carried in a **type-4** packet, one frame per stick sample at ~50 Hz while
+# driving (11 Hz when idle).  It is a documented SDK command, not an app-private
+# one: duml_cmdset.py:278 names it.  The payload is exactly 11 bytes:
 #
-#   bit 0..15   u16 LE header: bit2 always set; bits 8-9 are a 2-bit state field
-#               (0 when idle, 1..3 while the app's stick thread is active)
-#   bit 16+11k  channel k, 11 bits, LSB-first, k = 0..6, centre 1024
-#   bit 93      flag, set in ~2/3 of frames while driving, never while idle
-#   bit 94..95  always zero
+#   bit 0..1    2-bit stick-engaged mask (see STICK_MASK_A/B below)
+#   bit 8+11k   channel k, 11 bits, LSB-first, k = 0..6, centre 1024
+#   bit 85      fire trigger: set only while the app's fire button is held
+#   bit 86..87  always zero
 #
-# 16 + 7*11 + 3 = 96 bits, so the frame is exactly 12 bytes and the channel stride
-# is visible directly in the idle constant 040000042000010840000210: its set bits
-# are 2, then 26, 37, 48, 59, 70, 81, 92 — an arithmetic progression step 11, each
-# one the bit-10 (value 1024) of a channel.  That is SBUS channel packing, and it
+# 2 + 6 spare + 7*11 = 88 bits, so the payload is exactly 11 bytes and the channel
+# stride is visible directly in the idle constant 0000042000010840000210: its set
+# bits are 18, 29, 40, 51, 62, 73, 84 — an arithmetic progression step 11, each one
+# the bit-10 (value 1024) of a channel.  That is SBUS channel packing, and it
 # matches hdvt's own packer (`FUN_00035e68` builds `(v & 0x7ff) << 0xb` words), so
 # the app sends a compact RC frame and hdvt converts it to chassis/gimbal motion.
+#
+# Earlier notes wrote this as a 12-byte payload with a u16 header whose bit 2 was
+# always set.  That byte was the cmd_id: the header is 11 bytes, so `04` is
+# RM_CONTROL's id and the payload starts after it.  Same bytes on the wire.
 #
 # In the capture only channels 0, 1, 4 and 6 ever leave centre, and they move in
 # two co-deflected pairs -- (0,1) and (4,6) -- which is the two on-screen sticks.
 # Full app travel measured as 1024 +- 660 (min 364, max 1684).
-STICK_IDLE = bytes.fromhex("040000042000010840000210")
+#
+# BIT 85 IS THE FIRE BUTTON, which is how the app shoots without any shoot command.
+# Across the two app captures: 323 stick frames with no firing contain zero bit-85
+# frames and zero RM/SHOOT_EVENT; the 2322-frame capture that fired contains 155
+# bit-85 frames in 9 contiguous runs (longest 72 frames), and 16 RM/SHOOT_EVENT
+# (0x3f/0x50, payload 0000803f0100)
+# pushed back by the robot.  141 of the 155 sit on mask 2 -- the right stick, which
+# is where the app's fire button is -- and 101 of them have every channel centred,
+# i.e. the button pressed without any stick deflection.  RM/SHOOT_CMD (0x3f/0x51),
+# the SDK's own shoot command, is sent **zero** times by the app: shooting is a
+# stick-frame flag.  Treat bit 85 as VERIFIED-correlated-with-firing and still
+# worth one live test before depending on it.
+STICK_CMD_SET = 0x01        # DUSS_MB_CMDSET_SPECIAL
+STICK_CMD_ID = 0x04         # DUSS_MB_CMD_SPECIAL_RM_CONTROL
+STICK_IDLE = bytes.fromhex("0000042000010840000210")
 STICK_CENTRE = 1024
 STICK_TRAVEL = 660
 STICK_CHANNELS = 7
-# Byte 1 of the payload is a 2-bit **stick-engaged mask**, not a mode or counter
+STICK_PAYLOAD_LEN = 11
+# Payload byte 0 bits 0-1 are a 2-bit **stick-engaged mask**, not a mode or counter
 # (NOTES/14 1.9, cross-tabbed over 6131 captured frames): bit0 = the ch0/ch1 stick
 # is being held, bit1 = the ch4/ch6 stick is.  It leads the deflection -- the app
 # sets it the moment a finger touches, and clears it a few frames after release, so
@@ -281,38 +411,36 @@ def stick_mask(channels: dict) -> int:
 
 
 def build_stick_payload(channels: dict, mask: int | None = None,
-                        valid: bool | None = None) -> bytes:
-    """Encode a 12-byte 00/01 stick payload.
+                        fire: bool = False) -> bytes:
+    """Encode the 11-byte RM_CONTROL stick payload.
 
     `channels` maps channel index to a **signed offset from centre**, so
     {0: +660} is ch0 at the app's full forward travel.  Channels not listed sit at
-    centre.  `mask` and `valid` default to whatever the offsets imply, which is what
-    the app sends: mask from stick_mask(), and bit 93 set only when the mask is
-    non-zero (never set on a mask-0 frame in 6131 captured frames).
+    centre.  `mask` defaults to whatever the offsets imply, which is what the app
+    sends (stick_mask()).  `fire` is bit 85 and defaults to False: the app only
+    sets it while the fire button is held.
     """
     if mask is None:
         mask = stick_mask(channels)
-    if valid is None:
-        valid = bool(mask)
-    v = 0x0004 | ((mask & 3) << 8)
+    v = mask & 3
     for k in range(STICK_CHANNELS):
         off = int(channels.get(k, 0))
-        v |= ((STICK_CENTRE + off) & 0x7FF) << (16 + 11 * k)
-    if valid:
-        v |= 1 << 93
-    return v.to_bytes(12, "little")
+        v |= ((STICK_CENTRE + off) & 0x7FF) << (8 + 11 * k)
+    if fire:
+        v |= 1 << 85
+    return v.to_bytes(STICK_PAYLOAD_LEN, "little")
 
 
 def parse_stick_payload(payload: bytes) -> dict:
-    """Decode a 12-byte 00/01 payload back into channels + flags."""
-    if len(payload) != 12:
+    """Decode an 11-byte RM_CONTROL payload back into channels + flags."""
+    if len(payload) != STICK_PAYLOAD_LEN:
         return {}
     v = int.from_bytes(payload, "little")
     return {
-        "mask": (v >> 8) & 3,
-        "valid": bool(v >> 93 & 1),
-        "spare": (v >> 94) & 3,
-        "offsets": {k: ((v >> (16 + 11 * k)) & 0x7FF) - STICK_CENTRE
+        "mask": v & 3,
+        "fire": bool(v >> 85 & 1),
+        "spare": (v >> 86) & 3,
+        "offsets": {k: ((v >> (8 + 11 * k)) & 0x7FF) - STICK_CENTRE
                     for k in range(STICK_CHANNELS)},
     }
 
@@ -498,7 +626,8 @@ def selftest(pcap: str) -> int:
     types = {}
     shapes = {}
     video = {}          # link_id -> [payload bytes], capture order
-    rt_ok = rt_bad = ct_ok = ct_bad = 0
+    rt_ok = rt_bad = ct_ok = ct_bad = ct_odd = 0
+    ct_why: collections.Counter = collections.Counter()
     for _, sport, dport, raw in iter_datagrams(pcap):
         if 10607 not in (sport, dport):
             continue
@@ -545,16 +674,27 @@ def selftest(pcap: str) -> int:
                                     w["frames"], link_id=w["link_id"])
             if rebuilt == raw:
                 ct_ok += 1
+            elif w.get("duml_len", 0) != len(w.get("frames", b"")):
+                # The app's own duml_len disagrees with the bytes it sent, so no
+                # encoder working from parsed fields could reproduce it.  These
+                # are the two malformed flow-control packets described in
+                # NOTES/14 §1.3, not a codec failure: counted separately.
+                ct_odd += 1
+                ct_why[f"duml_len {w['duml_len']} != "
+                       f"{len(w.get('frames', b''))} bytes present"] += 1
             else:
                 ct_bad += 1
+                off = next((i for i in range(min(len(rebuilt), len(raw)))
+                            if rebuilt[i] != raw[i]), -1)
+                ct_why[f"first diff at body offset {off}"] += 1
 
         for fr, _ in parse_frames(w.get("frames", b"")):
-            if fr["proto"] != PROTO:
+            if not fr["len_ok"]:
                 continue
             st["frames"] += 1
             if fr["crc_ok"]:
                 st["crc_ok"] += 1
-                key = (fr["from"], fr["to"], fr["cmd_set"], fr["cmd_id"])
+                key = (fr["from"], fr["to"], fr["cmd_type"], fr["cmd_set"], fr["cmd_id"])
                 shapes[key] = shapes.get(key, 0) + 1
             else:
                 st["crc_bad"] += 1
@@ -566,7 +706,10 @@ def selftest(pcap: str) -> int:
     print(f"DUML frames            : {st['frames']}   CRC ok: {st['crc_ok']}"
           f"   bad: {st['crc_bad']}")
     print(f"P->R type-5 byte-exact re-encode: {rt_ok} ok, {rt_bad} bad")
-    print(f"P->R type-4 byte-exact re-encode: {ct_ok} ok, {ct_bad} bad")
+    print(f"P->R type-4 byte-exact re-encode: {ct_ok} ok, {ct_bad} bad"
+          + (f", {ct_odd} app-malformed (see below)" if ct_odd else ""))
+    for why, n in ct_why.most_common():
+        print(f"      {n:4d} x  {why}")
     print(f"type-2 stream bodies: {st['stream_ok']} parsed, {st['stream_bad']} too short")
     print(f"media-link manage requests (link 0x71ec, same QoS tail): "
           f"{st['media_manage']}")
@@ -591,14 +734,23 @@ def selftest(pcap: str) -> int:
     print("\npacket types:")
     for t, n in sorted(types.items()):
         print(f"  type {t} {PKT_TYPES.get(t, '?'):<20s} x{n}")
-    print("\ncmd_set/cmd_id seen (from -> to):")
-    for (src, dst, cs, cid), n in sorted(shapes.items(), key=lambda x: -x[1])[:20]:
+    cmdsets, cmds = load_cmd_names()
+    print("\ncommands seen (from -> to):")
+    for (src, dst, ct, cs, cid), n in sorted(shapes.items(), key=lambda x: -x[1])[:20]:
         print(f"  {HOST_IDS.get(src, hex(src)):>14s} -> {HOST_IDS.get(dst, hex(dst)):<14s}"
-              f"  set=0x{cs:02x} id=0x{cid:02x}  x{n}")
+              f"  {CMD_TYPE_NAMES.get(ct, hex(ct)):<8s}"
+              f"  {cmdsets.get(cs, hex(cs))}/{cmd_label(cmds, cs, cid)}  x{n}")
+    # A capture taken with the video-free filter (NOTES/14 §1.10) holds no type-2
+    # bodies at all, so the H.264 assertions only apply when some were captured.
+    if not video:
+        print("\nno type-2 stream bodies: this capture used a video-free filter, "
+              "so the H.264 checks are skipped")
+    # ct_odd is deliberately not a failure: those packets are self-inconsistent
+    # on the wire, so no encoder could reproduce them from parsed fields.
     good = (st["crc_ok"] and not st["crc_bad"] and not st["bad_xor"]
-            and not rt_bad and not ct_bad and st["stream_ok"] and h264_ok)
+            and not rt_bad and not ct_bad
+            and (not video or (st["stream_ok"] and h264_ok)))
     return 0 if good else 1
-
 
 # ----------------------------------------------------------------- frame inventory
 def inventory(pcap: str) -> int:
@@ -626,10 +778,10 @@ def inventory(pcap: str) -> int:
             continue
         n_sw += 1
         for fr, _ in parse_frames(w.get("frames", b"")):
-            if fr["proto"] != PROTO or not fr["crc_ok"]:
+            if not fr["len_ok"] or not fr["crc_ok"]:
                 continue
             n_frames += 1
-            key = (fr["from"], fr["to"], fr["cmd_set"], fr["cmd_id"])
+            key = (fr["from"], fr["to"], fr["cmd_type"], fr["cmd_set"], fr["cmd_id"])
             g = groups.setdefault(key, {"n": 0, "plens": set(), "pl": set(),
                                         "types": set(), "first": fr["payload"],
                                         "capped": False})
@@ -725,9 +877,9 @@ def motion(pcap: str) -> int:
         if not w:
             continue
         for fr, _ in parse_frames(w.get("frames", b"")):
-            if fr["proto"] != PROTO or not fr["crc_ok"]:
+            if not fr["len_ok"] or not fr["crc_ok"]:
                 continue
-            if (fr["cmd_set"], fr["cmd_id"]) != (0x40, 0x48):
+            if (fr["cmd_type"], fr["cmd_set"]) != (CMD_TYPE_REQ_ACK, 0x48):
                 continue
             p = fr["payload"]
             if len(p) != 63:
@@ -1163,7 +1315,7 @@ class Client:
 
     def send(self, cmd_set: int, cmd_id: int, payload: bytes = b"",
              dst: int = 0x09, src: int = 0x02, frame_seq: int | None = None,
-             reliable: bool = False, flags: int = 0x20,
+             reliable: bool = False, cmd_type: int = CMD_TYPE_REQ_ACK,
              link_id: int | None = None) -> bytes:
         """Carry a DUML request to the robot.
 
@@ -1176,7 +1328,7 @@ class Client:
         lid = self.link_id if link_id is None else link_id
         frame = build_frame(cmd_set, cmd_id, payload, src=src, dst=dst,
                             seq=self.frames_sent if frame_seq is None else frame_seq,
-                            flags=flags)
+                            cmd_type=cmd_type)
         self.frames_sent += 1
         if reliable:
             seqf = seq_field(self.seq13)
@@ -1210,9 +1362,11 @@ class Client:
         self.media_ctr = (self.media_seq13 >> 3) & 0xFFFF
         out = [build_manage(LINK_ID_MEDIA, self.media_seqf, MANAGE_TAIL, T_MANAGE)]
         self._tx(out[-1])
-        for cmd_id, pay in ((0x00, b"\x01"), (0x3f, b"\xfe\x00")):
-            frame = build_frame(0x40, cmd_id, pay, src=0x02, dst=0x28,
-                                seq=self.frames_sent, flags=0x20)
+        # The app's two arm frames, read correctly: COMMON/0x01 with no payload, and
+        # RM/0xfe (PRODUCT_ATTRIBUTE_GET) with payload 00.  Both REQ+ack on type 5.
+        for cmd_set, cmd_id, pay in ((0x00, 0x01, b""), (0x3f, 0xfe, b"\x00")):
+            frame = build_frame(cmd_set, cmd_id, pay, src=0x02, dst=0x28,
+                                seq=self.frames_sent, cmd_type=CMD_TYPE_REQ_ACK)
             self.frames_sent += 1
             seqf = seq_field(self.media_seq13)
             out.append(build_reliable(seqf, self.media_prev, self.media_ctr,
@@ -1232,14 +1386,24 @@ class Client:
         return pkt
 
     def stick(self, channels: dict, dst: int = 0x09, mask: int | None = None,
-              valid: bool | None = None) -> bytes:
-        """One stick sample, in the shape the official app uses (00/01, type 4)."""
-        return self.send(0x00, 0x01, build_stick_payload(channels, mask, valid),
-                         dst=dst)
+              fire: bool = False) -> bytes:
+        """One stick sample, in the shape the official app uses.
+
+        SPECIAL / RM_CONTROL, cmd_type REQ, in a type-4 packet.  `fire` is the
+        bit-85 fire trigger.
+        """
+        return self.send(STICK_CMD_SET, STICK_CMD_ID,
+                         build_stick_payload(channels, mask, fire), dst=dst,
+                         cmd_type=CMD_TYPE_REQ)
 
     def stick_keepalive(self, dst: int = 0x09) -> bytes:
-        """The app's 1 Hz 00/3f keepalive, payload 04010101."""
-        return self.send(0x00, 0x3f, bytes.fromhex("04010101"), dst=dst)
+        """The app's 1 Hz RM/0x04 keepalive, payload 010101.
+
+        RM cmd 0x04 is named twice in duml_cmdset.py -- RM_SPECIAL_CONTROL and
+        RM_GET_PARAM -- and the app sends it once a second while driving.
+        """
+        return self.send(0x3f, 0x04, bytes.fromhex("010101"), dst=dst,
+                         cmd_type=CMD_TYPE_REQ)
 
     def recv(self):
         raw, addr = self.sock.recvfrom(4096)
@@ -1282,7 +1446,8 @@ class Client:
               f" link=0x{w['link_id']:04x} seq={w['seq']:<5d} "
               f"flags={w['seq_flags']}")
         for fr, _ in parse_frames(w.get("frames", b"")):
-            print(f"    frame set=0x{fr['cmd_set']:02x} id=0x{fr['cmd_id']:02x} "
+            print(f"    frame type=0x{fr['cmd_type']:02x} set=0x{fr['cmd_set']:02x} "
+                  f"id=0x{fr['cmd_id']:02x} "
                   f"src=0x{fr['from']:02x} dst=0x{fr['to']:02x} seq={fr['seq']:<5d} "
                   f"crc={'ok' if fr['crc_ok'] else 'BAD'} pay={fr['payload'].hex()}")
 
@@ -1354,14 +1519,15 @@ def setup_frames(pcap: str, window: float = 3.0) -> list:
         if ts - t0 > window:
             continue
         for fr, _ in parse_frames(w.get("frames", b"")):
-            if fr["proto"] != PROTO or not fr["crc_ok"]:
+            if not fr["len_ok"] or not fr["crc_ok"]:
                 continue
-            if (fr["cmd_set"], fr["cmd_id"]) == (0x00, 0x01):
+            if (fr["cmd_type"], fr["cmd_set"], fr["cmd_id"]) == (
+                    CMD_TYPE_REQ, STICK_CMD_SET, STICK_CMD_ID):
                 continue
             out.append((w["type"], fr))
     seen, uniq = set(), []
     for pt, fr in out:
-        key = (fr["cmd_set"], fr["cmd_id"], fr["to"], fr["flags"], fr["payload"])
+        key = (fr["cmd_type"], fr["cmd_set"], fr["cmd_id"], fr["to"], fr["payload"])
         if key not in seen:
             seen.add(key)
             uniq.append((pt, fr))
@@ -1369,15 +1535,15 @@ def setup_frames(pcap: str, window: float = 3.0) -> list:
 
 
 def replay_setup(c: Client, frames: list) -> int:
-    """Send the captured setup burst on our own session, same cmdset/dst/flags."""
+    """Send the captured setup burst on our own session, same cmdset/cmd_id/dst."""
     for pt, fr in frames:
         c.send(fr["cmd_set"], fr["cmd_id"], fr["payload"], dst=fr["to"], src=0x02,
-               flags=fr["flags"], reliable=(pt == 5))
+               cmd_type=fr["cmd_type"], reliable=(pt == 5))
     return len(frames)
 
 
 def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
-          mask: int | None = None, valid: bool | None = None,
+          mask: int | None = None, fire: bool = False,
           keepalive: float = 1.0) -> int:
     """Stream the app's stick frame through a phase script, and prove what moved.
 
@@ -1399,7 +1565,7 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
     next_ka = t0 + keepalive
     sent = 0
     for i, (label, chans, secs) in enumerate(phases, 1):
-        pay = build_stick_payload(chans, mask, valid)
+        pay = build_stick_payload(chans, mask, fire)
         # Bell + a wide marker: a calibration where someone is watching the robot
         # needs the phase boundary to be obvious without looking at the terminal.
         sys.stdout.write("\a")
@@ -1410,7 +1576,7 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
         ntel = 0
         end = time.time() + secs
         while time.time() < end:
-            c.stick(chans, dst=dst, mask=mask, valid=valid)
+            c.stick(chans, dst=dst, mask=mask, fire=fire)
             sent += 1
             if time.time() >= next_ka:
                 c.stick_keepalive(dst=dst)
@@ -1424,10 +1590,10 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
                 if not w:
                     continue
                 for fr, _ in parse_frames(w.get("frames", b"")):
-                    if fr["proto"] != PROTO or not fr["crc_ok"]:
+                    if not fr["len_ok"] or not fr["crc_ok"]:
                         continue
-                    rx[(fr["cmd_set"], fr["cmd_id"])] += 1
-                    if (fr["cmd_set"], fr["cmd_id"]) == (0x40, 0x48) \
+                    rx[(fr["cmd_type"], fr["cmd_set"], fr["cmd_id"])] += 1
+                    if (fr["cmd_type"], fr["cmd_set"]) == (CMD_TYPE_REQ_ACK, 0x48) \
                             and len(fr["payload"]) == 63:
                         ntel += 1
                         for i, off in enumerate(MOTION_FIELDS):
@@ -1459,7 +1625,7 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
 
 
 def stick_decode(pcap: str) -> int:
-    """Decode every 00/01 stick frame in a capture, and check the codec round-trips."""
+    """Decode every RM_CONTROL stick frame in a capture, and check the codec."""
     n = bad = 0
     seen = collections.Counter()
     for ts, sp, dp, raw in iter_datagrams(pcap):
@@ -1469,12 +1635,14 @@ def stick_decode(pcap: str) -> int:
         if not w:
             continue
         for fr, _ in parse_frames(w.get("frames", b"")):
-            if (fr["proto"] != PROTO or not fr["crc_ok"] or fr["cmd_set"] != 0x00
-                    or fr["cmd_id"] != 0x01 or len(fr["payload"]) != 12):
+            if (not fr["len_ok"] or not fr["crc_ok"]
+                    or (fr["cmd_type"], fr["cmd_set"], fr["cmd_id"])
+                    != (CMD_TYPE_REQ, STICK_CMD_SET, STICK_CMD_ID)
+                    or len(fr["payload"]) != STICK_PAYLOAD_LEN):
                 continue
             n += 1
             d = parse_stick_payload(fr["payload"])
-            if build_stick_payload(d["offsets"], d["mask"], d["valid"]) != fr["payload"]:
+            if build_stick_payload(d["offsets"], d["mask"], d["fire"]) != fr["payload"]:
                 bad += 1
             for k, v in d["offsets"].items():
                 if v:
@@ -1548,8 +1716,9 @@ def main() -> int:
                          "(1=ch0/ch1 held, 2=ch4/ch6 held, 3=both; default: derived)")
     ap.add_argument("--stick-dst", type=lambda x: int(x, 0), default=0x09,
                     help="stick frame destination packid (app uses 0x09 dji_hdvt_uav)")
-    ap.add_argument("--stick-no-valid", action="store_true",
-                    help="clear bit 93, to test whether the app's flag is required")
+    ap.add_argument("--stick-fire", action="store_true",
+                    help="set bit 85, the app's fire-button flag, on every stick "
+                         "frame (the app only sets it while the button is held)")
     ap.add_argument("--stick-setup", metavar="PCAP",
                     help="replay the app's session-setup burst from this capture "
                          "before driving (sticks alone reach hdvt but do not actuate)")
@@ -1611,9 +1780,9 @@ def main() -> int:
         print(f"driving {a.host}:{a.port} dst 0x{a.stick_dst:02x} "
               f"at {a.stick_hz:g} Hz, {len(phases)} phases, "
               f"mask={'auto' if a.stick_mask is None else a.stick_mask}, "
-              f"bit93={'auto' if not a.stick_no_valid else 'clear'}")
+              f"fire={'set' if a.stick_fire else 'clear'}")
         return drive(c, phases, hz=a.stick_hz, dst=a.stick_dst,
-                     mask=a.stick_mask, valid=False if a.stick_no_valid else None)
+                     mask=a.stick_mask, fire=a.stick_fire)
     poll = None
     if a.send:
         cs, cid = (int(x, 16) for x in a.send.lower().split("."))
