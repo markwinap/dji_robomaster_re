@@ -833,6 +833,29 @@ and `--stick-setup <pcap>` to replay the app's connect-time `40/*` burst first. 
 the slow announced sequence (`CALIB_STICK`: 4 s per phase, 4 s settle, terminal bell at each
 boundary) used for the mapping above.
 
+**Downstream ports, and the conventions they must agree on.** Two implementations now speak this
+frame: `robomaster_web` (TypeScript — `packages/core/src/swv2.ts`, used by its gateway and portal)
+and `robomaster_3ds` (C — `src/swv2.{h,c}`, a handheld controller). Both are pinned to this tool's
+codec by generated golden vectors (`robomaster_web`: `packages/core/test/gen_golden_stick.py` →
+`fixtures/stick-golden.txt`, 64 cases; `robomaster_3ds`: `tests/gen_golden_swv2.py`), so regenerate
+those if the codec here ever changes. Four rules that are *policy*, not wire format, and where a
+port may legitimately differ:
+
+- **Always send mask 3.** A port that derives the mask from its own offsets (as `stick_mask()` does
+  for probes) works, but then two clients with different sticks engaged fight each other. Mask 3
+  makes every channel live and removes the question.
+- **Clamp, do not wrap.** This tool's `build_stick_payload()` masks to 11 bits, so an out-of-range
+  offset silently reappears with the wrong sign (`{1: 2000}` → ch1 = −48). Both ports clamp to
+  ±660 instead. The divergence is deliberate and pinned by a test, not a bug to reconcile.
+- **Send an explicit at-rest frame on stop, and hand it to the OS before closing the socket.**
+  hdvt holds an expiring stick state, so "stop sending" is *not* a stop — it is the last command
+  until the state ages out. Closing the UDP socket first can discard that last frame.
+- **A stick frame counts as an ack.** It is a type-4 packet carrying the channel slots, so a client
+  must charge it against its own credit guard or it will over-send. The consequence is a coupling
+  worth knowing: the ack rate is the encoder's throttle (§1.4.1), so driving raises the video
+  bitrate. The gateway keeps its timer acks running anyway so its ack-rate flag stays meaningful,
+  and the effective cadence while driving is `ackHz + stickHz`.
+
 ---
 
 ## 2. Frame codec (DUML v1)
@@ -1416,3 +1439,7 @@ flat in the telemetry, mask 3 drives everything, and bit 93 and the connect-time
 not required. Live channel map: **ch1 forward, ch0 strafe-left, ch6 yaw-clockwise, ch4 gimbal-up**,
 at ±660, cross-checked against telemetry offsets 27/31. One 10607 session carries all three —
 actuation, telemetry and 720p video — because a stick frame is also the flow-control ack.
+**Still unmeasured on that path:** the stick *gain* — no field reports the speed hdvt wanted, so
+both downstream ports state full authority (±660 = 3.5 m/s / 600 deg/s) as a configurable
+convention, not a calibration — and ch2/ch3/ch5, which the app never deflects in any capture we
+hold, so their meaning is untested (shooter spin-up/fire is a GUESS).

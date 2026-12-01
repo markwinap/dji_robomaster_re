@@ -141,6 +141,11 @@ through the real stack. Read-only commands only, same discipline as `tools/duml_
 
 ## 0.8 Goal: camera over WiFi, nothing installed on the robot  ← DONE, working end to end
 
+**And it grew: the same session drives the robot.** `00/01` is the app's stick frame, the mask
+gate and the channel map are hardware-VERIFIED, and both downstream ports
+(`robomaster_web`, `robomaster_3ds`) ship the codec — see §8 and
+[`14_raw_protocol_spec.md`](14_raw_protocol_spec.md) §1.9.
+
 **The door is open and needs no key.** UDP 10607 carries **plaintext Annex-B H.264 at
 1280×720**, 25 fps, 1.0–2.0 Mbit/s depending on how fast we ack, next to the keyless
 control/telemetry DUML. A keyless `--manage` handshake is the whole requirement. Evidence,
@@ -218,13 +223,25 @@ Steps, now closed:
         looked flat. Map, at ±660: **ch1 forward, ch0 strafe-left, ch6 yaw-clockwise, ch4
         gimbal-up**, cross-checked against telemetry offsets 27 (ch0) and 31 (ch1) and against ch4
         leaving the whole body IMU flat. Write-up and the gate table: `14_raw_protocol_spec.md` §1.9.
-* [ ] **Put `sw_v2` control in the gateway so control + telemetry + video all ride 10607.**
-        Everything needed is now VERIFIED: manage handshake, `00/01` stick frame at 50 Hz with
-        `mask=3`, and the channel map. Add a control link beside `SwV2MediaLink`
-        (`packages/gateway/src/swv2.ts`) that keeps the session alive and streams `00/01`, and move
-        the DUML v2 codec into core so the web API's forward/strafe/yaw/pitch map straight onto
-        ch1/ch0/ch6/ch4. Stock firmware, nothing installed on the robot, and the official app can
-        still be opened afterwards.
+* [x] **Put `sw_v2` control in the gateway so control + telemetry + video all ride 10607.**
+        **Done 2026-12-01** (`robomaster_web` 61f2db1). The DUML v2 codec and the stick codec now
+        live in core (`packages/core/src/swv2.ts`: `stickPack`/`stickUnpack`/`stickMaskOf`/
+        `sticksFromVector`, `SwV2Session.stickPacket()`), and `SwV2Link` (renamed from
+        `SwV2MediaLink`) streams `00/01` at 50 Hz driving / 11 Hz at rest, mask 3, with an explicit
+        at-rest frame on `stop()`. `drive` and `gimbal_speed` are routed **per command**: SDK
+        `3f/21`/`04/0c` when that session is up, the app's stick frame when it is not, and `stop`
+        clears both. Gimbal yaw is dropped on the stick path — there is no channel for it. One
+        session, three jobs: a stick frame is a type-4 packet, so it is also the flow-control ack
+        and 50 Hz of it never stalls the video window (the flip side is that driving raises the
+        encoder's rate, since the ack rate is the throttle). Pinned by 64 golden vectors generated
+        from `tools/sw_v2_client.py` (`packages/core/test/gen_golden_stick.py`) and by an e2e test
+        where the SDK session never comes up and the portal's `drive` still lands on 10607. The
+        same codec is ported to C in `robomaster_3ds` (`src/swv2.{h,c}`), pinned by the same
+        vectors, with 10607 as its default path.
+        **Still open: stick travel → speed is unmeasured.** The gateway's scale is full authority
+        (±660 = 3.5 m/s / 600 deg/s), configurable with `--swv2-stick-scale[-z]`, and the live
+        calibration drive (`npm run live:stick -- <robot ip>`, phases announced with a bell,
+        travel held to 0.6) has not been run yet — the robot was off.
 * [x] **The live actuation matrix on 10607** — **run, and it falsifies the routing
        hypothesis.** `tools/sw_v2_client.py --manage --send 3f/d1 --payload 01 --dst D` for
        `D` = `0x09`, `0x21`, `0xb0`, `0x04`, `0x28`, `0x01`, on type-4 and type-5: **no reply at
@@ -239,10 +256,12 @@ Steps, now closed:
        and Thumb were searched for `0xfb74`: **no relocation addend, no `bl`, no literal-pool
        word**. The handler is installed by a runtime-built table, so emulating the registration
        costs more than the capture costs. See `14_raw_protocol_spec.md` §1.6.
-* [ ] **Decide whether `robomaster_web` grows a `sw_v2` transport.** The media path is now
-      proven viable there, not just the 20020/30030 bridge path. The transport needs three
-      things and nothing else: manage handshake, type-4 stream acks with slot 0 = last
-      `seq_field`, and an Annex-B H.264 sink that waits for SPS/PPS but never for an IDR.
+* [x] **Decide whether `robomaster_web` grows a `sw_v2` transport.** **It did, and on current
+      firmware it is the only wireless camera path** — `packages/gateway/src/swv2.ts`
+      (`SwV2Link`), with exactly the three things listed here: manage handshake, type-4 stream
+      acks with slot 0 = last `seq_field`, and an Annex-B sink that waits for SPS/PPS and never
+      for an IDR (this stream has no IDR, so the gateway supplies a seed). Control came after
+      that, in the item above.
 * [x] **Run the drift probe on hardware** (`robomaster_web`: `npm run drift -- --serial auto
       --seconds 30 --work-mode-off`) — **done 2026-11-30: the FC's `3f/21` loop does NOT chase
       its drifting yaw (wheels idle while the reading slides −1.36°/s in SDK work mode, steady
@@ -412,6 +431,11 @@ The crypto critical path (§0.5–§5) is separate from the *control* path.  Sin
 [`16_route_table.md`](16_route_table.md) closed the "why a bridge" question, the
 remaining control-path work, in value order:
 
+**The access question is settled** (2026-12-01): UDP 10607 carries the DJI app's own
+`00/01` stick frame, keyless and on stock firmware, and it moves the robot — camera,
+telemetry and actuation off one session (§0.8, `14_raw_protocol_spec.md` §1.9). What is
+left below is calibration, channel coverage and ports, not getting a door open.
+
 * [x] **USB CDC probe on `/dev/ttyGS0`** — **done, and it works.** A Mac on the S1's
       chassis USB port enumerates CDC-ACM and gets a plain, unauthenticated DUML pipe
       to the bus: LED and gimbal commands ACK and physically actuate, telemetry
@@ -425,13 +449,31 @@ remaining control-path work, in value order:
 * [ ] **ESP32-S3 USB-host CDC puck** — same channel, now known to work; the open
       questions are the S3's CDC host driver and a WiFi-loss failsafe (there is no
       watchdog on the wire protocol).
-* [ ] **Re-test UDP 10607 with plain `enc=0` frames** — `tools/probe_robot_surface.py
-      <ip> udp --port 10607 --cmd 00/4f` gets no reply today.  One cheap extra
-      experiment: run it *while* the DJI app holds a session, to see whether the
-      router accepts unencrypted frames on an established route.  (Note: the `3f/d4`
-      probe in that tool was sending a malformed payload until now — the layout is
-      `u8 control, u8 host, u8 connection, u8 protocol, u8[4] ip, u16 port`; re-run
-      it with the fix in place.)
+* [x] **Re-test UDP 10607 with plain `enc=0` frames** — **closed, and the answer is "the manage
+      request is the door".** `probe_robot_surface.py`'s bare frame gets no reply because nothing
+      has allocated peer state for our socket; the **manage request** (type & `0x7f` == 0, header
+      `seq_field` 0, declared length == received length) is the only packet that does, and after it
+      the robot answers `00/01`, `40/48`, `00/02` and streams video — all `enc=0`, no key. The
+      codec is VERIFIED on 1 817 live frames and the app itself sends no encrypted traffic over
+      WiFi (`14_raw_protocol_spec.md` §1.3, §1.7). No DJI-app-session experiment needed.
+* [ ] **Measure stick travel → speed.** The channel map and the mask gate are VERIFIED, the *gain*
+      is not: nothing in the protocol reports the speed hdvt wanted from a deflected channel, so
+      both downstream ports claim full authority (±660 = 3.5 m/s / 600 deg/s, the `3f/21` maxima) as
+      a documented convention, not a calibration. Run `robomaster_web`:
+      `npm run live:stick -- <robot ip> --hold 4 --settle 4` — it announces each phase, holds
+      travel to 0.6 (±396) so the motion stays judgeable, and prints the `40/48` telemetry spread
+      per phase. Feed the result back as the `--swv2-stick-scale[-z]` defaults and record the
+      numbers in `14_raw_protocol_spec.md` §1.9.
+* [ ] **Decode ch2, ch3, ch5.** The three channels the app holds centred in every capture we hold,
+      including the driving one (`drive3.pcap`), so their meaning has never been exercised. Shooter
+      spin-up / fire is the obvious guess (**GUESS, untested**). Probe: drive with one channel
+      deflected at a time under mask 3 and watch the `40/48` shooter fields plus whether the wheel
+      spins. Worth doing before anyone wires a fire button to the stick path — today both ports
+      carry only drive, chassis yaw and gimbal pitch.
+* [ ] **Drive the robot from the 3DS over 10607.** The C port (`robomaster_3ds`: `src/swv2.{h,c}`,
+      `src/swlink.{h,c}`) builds and its host tests pass against the same golden vectors as the
+      TypeScript codec, but the 3DSX has never been run against hardware — the handheld's WiFi and
+      the real actuation path are the unverified part. Start in its `L` slow mode.
 * [ ] **Blackbox ports as a bridge-free telemetry source** — TCP 8916
       (`dji_blackbox`) streams records on connect with no auth.  Worth a parser:
       it would give telemetry with *zero* robot-side software, leaving the bridge
