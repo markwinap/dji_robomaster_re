@@ -43,7 +43,12 @@ from sw_v2_client import (CMD_TYPE_NAMES, CMDSET_PY, cmd_label,  # noqa: E402
 
 
 def udp_payloads(path: str):
-    """Yield (src, sport, dst, dport, payload) for every IPv4/UDP packet."""
+    """Yield (ts, src, sport, dst, dport, payload) for every IPv4/UDP packet.
+
+    `ts` is the capture timestamp in seconds, which is what makes a rate
+    computable — the difference between a 1 Hz status push and a one-shot
+    request is most of what the inventory is for.
+    """
     d = open(path, "rb").read()
     if len(d) < 24:
         raise SystemExit(f"{path}: too short for a pcap header")
@@ -59,7 +64,7 @@ def udp_payloads(path: str):
 
     off = 24
     while off + 16 <= len(d):
-        _, _, caplen, _ = struct.unpack_from(e + "IIII", d, off)
+        ts_s, ts_u, caplen, _ = struct.unpack_from(e + "IIII", d, off)
         off += 16
         rec = d[off:off + caplen]
         off += caplen
@@ -80,14 +85,17 @@ def udp_payloads(path: str):
             continue
         ihl = (ip[0] & 0x0F) * 4
         sport, dport, ulen = struct.unpack_from(">HHH", ip, ihl)
-        yield (".".join(map(str, ip[12:16])), sport,
+        yield (ts_s + ts_u / 1e6, ".".join(map(str, ip[12:16])), sport,
                ".".join(map(str, ip[16:20])), dport,
                ip[ihl + 8:ihl + ulen])
 
 
 def frames_of(path: str):
-    """Yield (src, sport, dst, dport, frame-dict) for every v2 frame in the file."""
-    for src, sport, dst, dport, pay in udp_payloads(path):
+    """Yield (src, sport, dst, dport, frame-dict) for every v2 frame in the file.
+
+    Each frame dict also carries `ts`, the capture time of the packet it rode in.
+    """
+    for ts, src, sport, dst, dport, pay in udp_payloads(path):
         pkt = parse_packet(pay)
         if not pkt or not pkt["frames"]:
             continue
@@ -98,6 +106,7 @@ def frames_of(path: str):
             if not got:
                 break
             for fr, used in got:
+                fr["ts"] = ts
                 yield src, sport, dst, dport, fr
                 i += used
 
@@ -137,9 +146,10 @@ def main() -> None:
         "n": 0, "app_to_robot": 0, "robot_to_app": 0,
         "lens": collections.Counter(), "args": collections.Counter(),
         "crc_bad": 0, "types": collections.Counter(), "src": collections.Counter(),
-        "dst": collections.Counter(),
+        "dst": collections.Counter(), "first": None, "last": None,
     })
     total = 0
+    span = [None, None]
     for src, sport, dst, dport, fr in frames_of(a.pcap):
         total += 1
         key = (fr["cmd_set"], fr["cmd_id"])
@@ -150,6 +160,13 @@ def main() -> None:
         rec["args"][fr["payload"].hex()] += 1
         rec["src"][fr["from"]] += 1
         rec["dst"][fr["to"]] += 1
+        if rec["first"] is None:
+            rec["first"] = fr["ts"]
+        rec["last"] = fr["ts"]
+        if span[0] is None or fr["ts"] < span[0]:
+            span[0] = fr["ts"]
+        if span[1] is None or fr["ts"] > span[1]:
+            span[1] = fr["ts"]
         if not fr["crc_ok"]:
             rec["crc_bad"] += 1
         if a.port in (sport, dport):
@@ -158,17 +175,47 @@ def main() -> None:
             else:
                 rec["app_to_robot"] += 1
 
-    print(f"{total} v2 frames, {len(per)} distinct cmdset/cmd\n")
-    print(f"  {'set':>4s} {'cmd':>4s} {'n':>6s} {'app>':>6s} {'>app':>6s}  name")
+    # Same id, different cmdset: the SDK reuses ids across sets, so an unnamed
+    # command often looks like a named one from somewhere else.  Showing the
+    # candidate with its own set spelled out is what stops `3f/77` being called
+    # SAVE_PREF when SAVE_PREF is a CAMERA-set id.
+    by_cmd = collections.defaultdict(list)
+    for (cs, ci), n in by_id.items():
+        by_cmd[ci].append((cs, n))
+
+    def rate(rec):
+        """Hz across the whole capture window.
+
+        Deliberately not the window between this command's own first and last
+        frame: a request/ack pair 3 ms apart would then read as 300 Hz, which is
+        a burst, not a rate.  Spread over the capture, a pair lands at 0.03 Hz
+        and a real 1 Hz push lands at 1.0.
+        """
+        if span[1] is None or span[1] <= span[0]:
+            return ""
+        return f"{rec['n'] / (span[1] - span[0]):6.2f}"
+
+    dur = (span[1] - span[0]) if span[0] is not None else 0.0
+    print(f"{total} v2 frames, {len(per)} distinct cmdset/cmd, "
+          f"{dur:.1f} s capture window\n")
+    print(f"  {'set':>4s} {'cmd':>4s} {'n':>6s} {'app>':>6s} {'>app':>6s} "
+          f"{'Hz':>6s}  name")
     for (cs, ci), rec in sorted(per.items()):
         name = cmd_label(by_id, cs, ci)
         types = ",".join(f"{t:02x}" for t in sorted(rec["types"]))
         tag = name if name != f"cmd{ci:02x}" else "(unnamed)"
         print(f"  {cs:02x}  {ci:02x}  {rec['n']:6d} {rec['app_to_robot']:6d} "
-              f"{rec['robot_to_app']:6d}  {cmdsets.get(cs, '?')}/{tag}  cmd_type={types}")
+              f"{rec['robot_to_app']:6d} {rate(rec):>6s}  "
+              f"{cmdsets.get(cs, '?')}/{tag}  cmd_type={types}")
         if tag == "(unnamed)":
+            same = [f"{cmdsets.get(c, '?')}/{n}" for c, n in sorted(by_cmd.get(ci, []))
+                    if c != cs]
+            if same:
+                shown = ", ".join(same[:5]) + (f"  (+{len(same) - 5} more)"
+                                               if len(same) > 5 else "")
+                print(f"       {'':27s}same id in other sets: {shown}")
             for ah, n in rec["args"].most_common(3):
-                print(f"       {'':21s}arg x{n:<5d} {ah[:110]}")
+                print(f"       {'':27s}arg x{n:<5d} {ah[:110]}")
 
     if a.frames:
         print("\n-- every frame --")

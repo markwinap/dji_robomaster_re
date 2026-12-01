@@ -869,11 +869,16 @@ travel is ±660.
 | ch6 | chassis yaw | rotates **clockwise** (seen from above) | bit1 |
 | ch4 | gimbal pitch | tilts the head **up** | bit1 |
 
-Two independent checks agree with the observation. In the `48/08` DATA_ANALYSIS 63-byte telemetry, float offset
-**27** moves only under ch0 and offset **31** only under ch1, while ch6 moves the rotation set
-(39/43) and leaves 27/31 flat, and ch4 leaves the **entire body IMU flat** — which is what a
-gimbal-only command must do. The ch6 sign was pinned by driving forward while spinning: `ch1+ &
-ch6+` arcs right, `ch1+ & ch6-` arcs left. ch4's sign flipped between two short runs and was
+Two independent checks agree with the observation. In the `48/08` DATA_ANALYSIS 62-byte telemetry
+(§1.10), position offset **26** moves only under ch0 and offset **30** only under ch1, while ch6 moves
+the velocity set (38/42) and leaves 26/30 flat, and ch4 leaves the **entire body telemetry flat** —
+which is what a gimbal-only command must do. Re-measured on `axis_map2.pcap` with the corrected
+offsets (the paragraph that used to sit here read 27/31/39/43, one byte late, because the cmd_id was
+counted as payload byte 0): ch0 +300 moves position x by −0.79 m and body-y velocity by +0.41 m/s,
+ch1 +300 moves position y by +0.70 m, ch6 ±300 moves ground-y velocity by ∓0.7 m/s with the position
+fields flat, and ch4 ±300 moves nothing at all in 3 s windows. The attribution survives the offset
+correction; only the numbers were wrong. The ch6 sign was pinned by driving forward while spinning:
+`ch1+ & ch6+` arcs right, `ch1+ & ch6-` arcs left. ch4's sign flipped between two short runs and was
 settled by holding ±660 for 10 s so the head drove to its stops.
 
 **Signs against the SDK cmdset, for anyone porting between the two.** `3f/21` is `x` forward +,
@@ -998,6 +1003,71 @@ frame was not the variable. Three checks, in the order that paid off:
 AP-vs-STA mode was also checked and is **not** the gate: every verified actuation run in this note
 was already STA (`192.168.1.172`), and the app's own successful drive was AP (`192.168.2.1`). Mode
 changes the address, not the frame.
+
+### 1.10 Position and velocity telemetry on 10607 — the app's 1 Hz push, decoded (VERIFIED)
+
+The arm sequence is not opaque replay: it is the on-robot SDK's own gimbal+chassis subscription, and
+its payload decodes with the SDK's own field table. That makes 10607 a **closed-loop** link — no SDK
+link, no patched `dji.json`, no TCP 22350 session.
+
+The app's `48/03` ADD_MSG request decodes exactly against `rm_module.py:1212-1231`, 47 bytes consumed
+with nothing left over:
+
+```
+0  u8   node_id     0x02   the app's own packid (the SDK uses 0xc9 = (9 & 0x1f) | (6 << 5))
+1  u8   msg_id      0x01
+2  u8   sub_config  0x00
+3  u8   mode        0x00
+4  u8   uuid_num    0x05
+5  u32[5] uuid_l    interleaved with:
+9  u32[5] uuid_h    always 0x00020009 — the value the SDK hardcodes
+45 u16  freq        1  (Hz)
+```
+
+`48/01` ADD_NODE is `u8 node_id, u32 version` with version `0x03000000` — the same value the SDK
+sends (`rm_module.py:1195-1201`). So the app and the on-robot SDK speak the same subscription
+protocol; only the node id differs.
+
+The five uuids, in the order the app subscribes them, named by the SDK's own uuid table
+(`rm_ctrl.py:4186-4196`):
+
+| # | uuid | SDK name | push bytes |
+|---|---|---|---|
+| 0 | `0x6862229f` | `battery_info` | 10 |
+| 1 | `0xc4c59ac4` | not in the SDK's list | ? |
+| 2 | `0x784c7bfd` | not in the SDK's list | ? |
+| 3 | `0xeeb7cece` | `ns_pos` | 12 |
+| 4 | `0x49a4009c` | `ns_vel` | 24 |
+
+The push (`48/08`, `cmd_type 0x40`, 62-byte payload) is `u8 sub_mode, u8 msg_id` then the records **in
+subscription order** — the same header and ordering the SDK parses at `rm_ctrl.py:4222-4235`.
+62 − 2 = 60 = 10 + 14 + 12 + 24, so the two unnamed subjects share 14 bytes at payload 12..25.
+
+That pins the motion fields at fixed payload offsets:
+
+| payload off | field | SDK source |
+|---|---|---|
+| 26 | position x, f32 m | `ns_pos[0:4]` → `cur_position_x` |
+| 30 | position y, f32 m | `ns_pos[4:8]` → `cur_position_y` |
+| 34 | position z — **exactly 0.0 in every frame** | `ns_pos[8:12]` |
+| 38 | ground velocity x, f32 m/s | `ns_vel[0:4]` → `cur_speed_gx` |
+| 42 | ground velocity y | `ns_vel[4:8]` → `cur_speed_gy` |
+| 46 | 0.0 | `ns_vel[8:12]` |
+| 50 | body velocity x | `ns_vel[12:16]` → `cur_speed_bx` |
+| 54 | body velocity y | `ns_vel[16:20]` → `cur_speed_by` |
+| 58 | 0.0 | `ns_vel[20:24]` |
+
+VERIFIED two ways. The roles come from the deployed SDK's own parsing; the offsets are the only
+alignment in the 62-byte payload that yields sane floats across all 65 frames of
+`captures/app_all.pcap` — position x spans −0.36…1.95 m, ground velocity ±0.62 m/s, body velocity
+±1.01 m/s, and 34/46/58 are exactly zero in every frame. Every other alignment reads denormals and
+1e+16 garbage. The `27/31/…/55` table the 3DS port carried was off by one — it counted the cmd_id as
+payload byte 0 — and decoded noise.
+
+Two limits to respect: the push is **1 Hz**, because that is the `freq` the subscriber asked for, so
+a 2 s drive phase yields about two samples — use it to confirm motion happened, not to servo. And the
+11-byte `48/08` push at ~9.7 Hz (`msg_id 0x0a`) is a different subscription whose content is **not
+decoded and not characterised**; do not assume it is a heartbeat.
 
 ---
 

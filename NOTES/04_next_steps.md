@@ -507,15 +507,16 @@ left below is calibration, channel coverage and ports, not getting a door open.
       codec is VERIFIED on 1 817 live frames and the app itself sends no encrypted traffic over
       WiFi (`14_raw_protocol_spec.md` §1.3, §1.7). No DJI-app-session experiment needed.
 * [ ] **Measure stick travel → speed.** The channel map and the mask gate are VERIFIED, the *gain*
-      is not: nothing in the protocol reports the speed hdvt wanted from a deflected channel, so
-      both downstream ports claim full authority (±660 = 3.5 m/s / 600 deg/s, the `3f/21` maxima) as
-      a documented convention, not a calibration. The gateway drive (`npm run live:stick -- <robot
-      ip> --drive --travel 0.25 --hold 2 --settle 5`) now **actuates** — confirmed by the operator on
-      2026-12-01 — but it prints no telemetry spreads, so it cannot produce the numbers. Use
-      `tools/sw_v2_client.py --manage --stick-calib` instead: it prints the `40/48` spread per phase,
-      which is the measurement. Keep travel at 0.25 (±165): full ±660 crosses 2 m of clear floor in
-      well under a second. Feed the result back as the `--swv2-stick-scale[-z]` defaults and record
-      the numbers in `14_raw_protocol_spec.md` §1.9.
+      is not: both downstream ports claim full authority (±660 = 3.5 m/s / 600 deg/s, the `3f/21`
+      maxima) as a documented convention, not a calibration. That gap is now **measurable** — the
+      `48/08` push carries `ns_vel` (ground velocity x/y, m/s) and `ns_pos` (m) at 1 Hz on 10607
+      alone, no SDK link and no patched `dji.json` (`14_raw_protocol_spec.md` §1.10). So: drive at a
+      fixed travel, read m/s. `tools/sw_v2_client.py --manage --stick-calib` prints the `40/48`
+      spread per phase; extend it to decode payload offsets 26..58 into position and velocity
+      instead of a raw spread, and hold each phase **≥4 s** — at 1 Hz a 2 s phase is ~2 samples.
+      Keep travel at 0.25 (±165): full ±660 crosses 2 m of clear floor in well under a second. Feed
+      the result back as the `--swv2-stick-scale[-z]` defaults and record the numbers in
+      `14_raw_protocol_spec.md` §1.9.
 * [ ] **Ping before you debug.** A dead-looking robot is usually a link, not a protocol: on
       2026-12-01 the *same* verified stick command was inert while the robot answered 0/4 pings and
       drove immediately once it answered 4/4 (mean 20–36 ms, ~7% loss even when healthy). The 99-
