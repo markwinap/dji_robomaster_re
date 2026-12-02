@@ -9,18 +9,25 @@ client has to be handed the address, and when the interface is new -- a USB
 network interface to the chassis, a fresh AP -- the address is exactly what is not
 known.
 
-Two probes, both read-only, neither actuates anything:
+Three probes, all read-only, none actuates anything:
 
-  arp   ping the interface's broadcast address, then match the robot's MAC. One
-        packet per host, no port traffic. The MAC is the reliable identifier:
-        it is the same on both WiFi roles, so it works in AP and STA mode.
+  ping  ask the address the robot always has in AP mode: the AP is .1 of the
+        network we were handed, because that is what the SDK hardcodes
+        (config.py:157 ROBOT_DEFAULT_WIFI_ADDR = 192.168.2.1). No matching and
+        no guessing, so this is the default.
+  arp   ping the interface's broadcast address, then match the robot's MAC.
+        Useful in STA mode, where the address is a DHCP lease we do not control.
+        Unreliable on macOS: with a ping to 192.168.2.1 answering 6/6, plain
+        `arp -a` printed nothing and `arp -n -a` printed nothing a moment later,
+        so an empty cache here proves nothing -- fall back to ping or udp.
   udp   send a real sw_v2 manage request to every address in the /24 and report
-        whoever answers. This is the stronger answer -- it proves 10607 is
+        whoever answers. This is the strongest answer -- it proves 10607 is
         reachable and the manage handshake works from us -- but it is 254
-        unicast frames, so run it after arp, not instead of it.
+        unicast frames, so run it last.
 
-  ./find_robot.py                      # arp probe on every non-loopback iface
-  ./find_robot.py --iface en5          # one interface
+  ./find_robot.py                      # ping on every non-loopback iface
+  ./find_robot.py --iface en0          # one interface
+  ./find_robot.py --iface en5 arp      # MAC match (STA mode)
   ./find_robot.py --iface en5 udp      # the 10607 question, whole /24
   ./find_robot.py --mac 60:60:1f:cd:f8:d5
 
@@ -69,14 +76,53 @@ def network(ip: str, mask: int) -> tuple:
     return base, base | (~mask & 0xFFFFFFFF)
 
 
-def arp_table() -> dict:
-    """mac -> set of ipv4, from the kernel's ARP cache."""
+def arp_table(iface=None) -> dict:
+    """mac -> set of ipv4, from the kernel's ARP cache.
+
+    macOS needs several invocations: plain `arp -a` printed nothing while a ping
+    to the same host answered 6 of 6, and `arp -n -a` printed entries at one
+    moment and nothing a moment later. So an empty cache proves nothing here and
+    the caller must have a fallback.
+    """
+    cmds = [["arp", "-n", "-a"], ["arp", "-a"]]
+    if iface:
+        cmds += [["arp", "-n", "-a", "-i", iface], ["arp", "-a", "-i", iface]]
     out = {}
-    for line in run(["arp", "-a"]).splitlines():
-        m = re.match(r"\S+ \((\d+\.\d+\.\d+\.\d+)\) at ([0-9a-f:]{17})", line)
-        if m:
-            out.setdefault(m.group(2), set()).add(m.group(1))
+    for cmd in cmds:
+        for line in run(cmd).splitlines():
+            m = re.match(r"\S+ \((\d+\.\d+\.\d+\.\d+)\) at ([0-9a-f:]{17})", line)
+            if m:
+                out.setdefault(m.group(2), set()).add(m.group(1))
     return out
+
+
+def probe_ping(iface: str, quiet: bool) -> list:
+    """The AP-mode answer: the robot is .1 of the network we were handed.
+
+    In AP mode the robot *is* the AP and its address is fixed by the SDK
+    (`config.py:157` `ROBOT_DEFAULT_WIFI_ADDR`), so there is nothing to match --
+    either .1 answers or this interface is on something else. Verified live: en0
+    at 192.168.2.21/24, 192.168.2.1 answered 6 of 6 at 13-140 ms.
+    """
+    ifs = interfaces()
+    if iface not in ifs:
+        print(f"[{iface}] no IPv4 address -- is the interface up?")
+        return []
+    ip, mask = ifs[iface]
+    base, _ = network(ip, mask)
+    cand = socket.inet_ntoa(struct.pack("!I", base + 1))
+    if not quiet:
+        print(f"[{iface}] {ip}/{mask:#x}, pinging the AP address {cand}")
+    out = run(["ping", "-c", "4", "-t", "3", cand])
+    m = re.search(r"([\d.]+)% packet loss", out)
+    if m and float(m.group(1)) < 100.0:
+        rtt = re.search(r"=\s*[\d.]+/([\d.]+)/", out)
+        print(f"[{iface}] PING {cand} answered ({m.group(1)}% loss"
+              + (f", avg {rtt.group(1)} ms" if rtt else "") + ")")
+        return [cand]
+    if not quiet:
+        print(f"[{iface}] {cand} did not answer")
+    return []
 
 
 def probe_arp(iface: str, mac: str, quiet: bool) -> list:
@@ -97,7 +143,7 @@ def probe_arp(iface: str, mac: str, quiet: bool) -> list:
     # addresses the robot actually uses in its two WiFi roles.
     for guess in ("192.168.2.1", "192.168.1.172"):
         run(["ping", "-c", "1", "-t", "1", guess])
-    found = sorted(arp_table().get(mac, set()))
+    found = sorted(arp_table(iface).get(mac, set()))
     for ip4 in found:
         print(f"[{iface}] ARP  {ip4}  is the robot ({mac})")
     if not found and not quiet:

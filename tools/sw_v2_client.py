@@ -438,6 +438,49 @@ T_MANAGE_ALT = 0x80
 STICK_CMD_SET = 0x01        # DUSS_MB_CMDSET_SPECIAL
 STICK_CMD_ID = 0x04         # DUSS_MB_CMD_SPECIAL_RM_CONTROL
 STICK_IDLE = bytes.fromhex("0000042000010840000210")
+
+# THE ACTUATION ENABLE: hdvt refuses to move on `01/04` until this config write has
+# been made, and the write is cleared by a power cycle (NOTES/14 1.9, VERIFIED live
+# 2026-12-01, four boots).  Same boot, same byte-perfect stick frame:
+#   fresh boot, app never connected  -> no motion, and no 48/08 telemetry either
+#   after this frame from our socket -> pos.x 0.000 -> +0.408 m, yaw_cur -> +35.3 deg
+#   connect burst without it         -> telemetry armed, position frozen at 0.000
+# So the enable and the telemetry subscription are separate states, and this frame
+# alone is sufficient for the enable: `3f/59`, `3f/0a`, `3f/57`, `3f/b3` and the
+# rest of the app's late burst were each replayed without it and did nothing.
+#
+# It is `40/3f/09` to hdvt (0x09) on a type-5 reliable packet, 236 bytes: u32 count
+# 13, then 13 `key u32 / value u32` records (keys 1001..1010, 1030..1033 -> 0, 1,
+# 180000, 1200, 100, 10, 0, 3000, 1500, 1, 0, 1, 1), then 5 16-byte range records.
+# Same shape as the `3f/21` parameter reads, i.e. a parameter-table write.  Which of
+# the 13 keys carries the enable is NOT YET KNOWN -- 1030/1032/1033 = 1 are the
+# candidates -- so the whole blob is replayed verbatim from this robot's own app
+# session rather than invented.  Whether it is robot-specific is likewise unproven.
+ARM_CMD_SET, ARM_CMD_ID = 0x3F, 0x09
+ARM_PAYLOAD = bytes.fromhex(
+    "0d000000"
+    "e903000000000000" "ea03000001000000" "eb03000020bf0200" "ec030000b0040000"
+    "ed03000064000000" "ef0300000a000000" "f003000000000000" "f1030000b80b0000"
+    "f2030000dc050000" "0604000001000000" "0704000000000000" "0804000001000000"
+    "0904000001000000"
+    "05000000"
+    "dd050000dc050000de050000c4090000" "df050000b80b0000e0050000b80b0000"
+    "4006000000879303" "050000004d0400003075000001000000"
+    "de0500004e0400001027000001000000" "dd0500004f0400003075000001000000"
+    "df050000500400001027000001000000" "e0050000b00400000000000001000000"
+    "40060000")
+
+# The app's telemetry subscription, for the `48/08` push (1 Hz motion + 10 Hz
+# gimbal_pos).  Also per-boot: a cold boot delivers none of it until something
+# subscribes.  Captured verbatim; the 47-byte frame carries five (msg_id, uuid)
+# triples, the 15-byte one the gimbal_pos uuid 0x00020009f79b3c97 with msg_id 0x0a.
+SUBSCRIBE = [
+    (0x48, 0x01, bytes.fromhex("0200000003")),
+    (0x48, 0x03, bytes.fromhex("02010000059f22626809000200c49ac5c409000200"
+                               "fd7b4c7809000200ceceb7ee090002009c00a449090002000100")),
+    (0x48, 0x03, bytes.fromhex("020a000001973c9bf7090002000a00")),
+    (0x48, 0x04, bytes.fromhex("000201")),
+]
 STICK_CENTRE = 1024
 STICK_TRAVEL = 660
 STICK_CHANNELS = 7
@@ -1681,6 +1724,31 @@ def replay_setup(c: Client, frames: list) -> int:
     return len(frames)
 
 
+def arm_session(c: Client, arm: bool, subscribe: bool) -> int:
+    """Send the app's per-boot session state from our own socket.
+
+    Two independent states, both cleared by a power cycle, both set by the app and
+    therefore settable by us (NOTES/14 1.9, VERIFIED live):
+
+      arm       `40/3f/09` + the 236-byte parameter write.  Without it hdvt answers
+                `01/04` and never moves; with it the same frame drives the robot.
+      subscribe `48/01`/`48/03`/`48/04`.  Without it no `48/08` push arrives, so a
+                drive run has no feedback at all and must be judged by eye.
+
+    Both ride type 5 like the app's.  Returns the number of frames sent.
+    """
+    n = 0
+    if subscribe:
+        for cs, cid, pay in SUBSCRIBE:
+            c.send(cs, cid, pay, dst=0x09, src=0x02, cmd_type=0x40, reliable=True)
+            n += 1
+    if arm:
+        c.send(ARM_CMD_SET, ARM_CMD_ID, ARM_PAYLOAD, dst=0x09, src=0x02,
+               cmd_type=0x40, reliable=True)
+        n += 1
+    return n
+
+
 def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
           mask: int | None = None, fire: bool = False,
           keepalive: float = 1.0) -> float:
@@ -1882,6 +1950,15 @@ def main() -> int:
     ap.add_argument("--stick-setup", metavar="PCAP",
                     help="replay the app's session-setup burst from this capture "
                          "before driving (sticks alone reach hdvt but do not actuate)")
+    ap.add_argument("--arm", action=argparse.BooleanOptionalAction, default=None,
+                    help="send the actuation enable (`40/3f/09` + the 236-byte "
+                         "parameter write) before driving. Default: on with "
+                         "--stick, off otherwise. A power cycle clears it, so a "
+                         "fresh boot needs it; --no-arm tests the unarmed case")
+    ap.add_argument("--subscribe", action="store_true",
+                    help="send the app's `48/01`/`48/03`/`48/04` telemetry "
+                         "subscription so the `48/08` push reaches our socket; "
+                         "without it a drive run has no feedback and is eye-witness only")
     ap.add_argument("--stick-setup-window", type=float, default=3.0,
                     help="how many seconds of the capture to treat as setup")
     ap.add_argument("--setup-ids", default=None,
@@ -1928,6 +2005,14 @@ def main() -> int:
                 break
             print(f"  rx {len(raw)}B {raw.hex()}")
             c._show(raw, addr, a.show_all)
+    arm = (a.arm if a.arm is not None
+           else bool(a.stick or a.stick_demo or a.stick_calib))
+    if arm or a.subscribe:
+        n = arm_session(c, arm, a.subscribe)
+        print(f"tx {n} session frame(s): "
+              + ("actuation enable `3f/09` " if arm else "")
+              + ("telemetry `48/01`+`48/03`+`48/04`" if a.subscribe else ""))
+        time.sleep(0.5)
     if a.media:
         for pkt in c.media_arm():
             print(f"tx {len(pkt)}B media-arm  {pkt.hex()}")

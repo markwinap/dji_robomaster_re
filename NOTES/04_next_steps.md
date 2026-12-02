@@ -509,20 +509,25 @@ left below is calibration, channel coverage and ports, not getting a door open.
       the robot answers `00/01`, `40/48`, `00/02` and streams video — all `enc=0`, no key. The
       codec is VERIFIED on 1 817 live frames and the app itself sends no encrypted traffic over
       WiFi (`14_raw_protocol_spec.md` §1.3, §1.7). No DJI-app-session experiment needed.
-* [ ] **Does actuation need something a reboot clears?** Every drive we measured happened in a
-      session where the DJI app had connected first, and the one run where our session drove
-      nothing also pushed no `48/08` and acked nothing at all — so the bisect that concluded "no
-      connect replay is needed" is **void** (§1.10). Two hypotheses, one cheap order: first prove
-      the link is healthy (ping, then drive with the official app while our client only listens),
-      then send our own stick frame in the same window with **no replay at all**. On a new
-      interface, `tools/find_robot.py --iface <if> [udp]` names the address: it matches the robot's
-      MAC in the ARP cache, or asks 10607 directly with a manage request across the /24. It never
-      touches the interface config, which matters while the laptop's default route has to stay put. If ours moves it,
-      the enable is session state the app sets robot-globally and the replay question is moot; if
-      ours does not, bisect starting from **`3f/77`** — the one unnamed request the app sends that
-      the robot actually acks (§1.10) — with `tools/enable_probe.py --probe` and
-      `tools/cmd_probe.py`. `enable_probe.py` now refuses to print a verdict with no samples, which
-      is what let the void run look like a result.
+* [x] **Does actuation need something a reboot clears?** **Our own `01/04` frame drives the robot,
+      keyless, and the enable is armed by an app session and sticky for the boot.** Same boot, same
+      byte-perfect frame, minutes apart: with the app never connected the robot sat still (and the
+      run was not a dead link -- manage was acked and `0x09` pushed 117 frames to us); after the app
+      had connected and driven, the identical frame moved it 0.29 m on `ch1` and turned it 35 deg on
+      `ch6`, and it still moved after the app was disconnected. `48/08` telemetry behaves the same
+      way: zero pushes on the fresh boot, then 78 `gimbal_pos` at 9.9 Hz plus 8 motion pushes at
+      1 Hz to our session without us ever sending `48/03`, still arriving after the disconnect. So
+      the bisect that concluded "no connect replay is needed" stays **void**, and the replay question
+      is now a narrow one: which single request in the app's connect sequence arms a robot-global
+      enable that survives the app's own connection. `14_raw_protocol_spec.md` SS1.9 has the frames.
+      The one thing still to pin down is whether a **cold boot** clears it, which the fresh-boot
+      result implies; if it does, bisect from **`3f/77`** -- the one unnamed request the app sends
+      that the robot actually acks -- with `tools/enable_probe.py --probe` and `tools/cmd_probe.py`,
+      power cycling between probes because the state does not reset otherwise. Two rules this
+      produced: one client at a time (a second concurrent session of ours got `rx 0 / tx 411` and
+      no manage reply -- a `rx 0` capture means we never got the slot, it says nothing about the
+      frame), and `tools/find_robot.py` now defaults to pinging `.1` of the interface's network,
+      because macOS printed nothing from `arp -a` even while the same host answered 6 of 6 pings.
 * [ ] **Measure stick travel → speed.** The channel map and the mask gate are VERIFIED, the *gain*
       is not: both downstream ports claim full authority (±660 = 3.5 m/s / 600 deg/s, the `3f/21`
       maxima) as a documented convention, not a calibration. That gap is now **measurable** — the

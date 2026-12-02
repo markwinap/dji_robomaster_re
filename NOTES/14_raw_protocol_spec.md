@@ -1090,6 +1090,108 @@ does). Two consequences:
 2. **Do not read a low `01/04` count in a capture as a lost link** — check the mask byte first. A
    capture of an idle app session runs at 12 Hz by design.
 
+**Our own `01/04` frame actuates the robot — direct proof, at last (VERIFIED live, 2026-12-01).**
+Robot in AP mode at `192.168.2.1`, laptop joined to that AP on `en0` (a USB ethernet adapter keeps
+the laptop's default route on the LAN, which matters: the client never touches interface config).
+Nothing replayed, no subscription sent, no adb, no patched `dji.json`:
+
+```
+./tools/sw_v2_client.py --host 192.168.2.1 --manage \
+    --stick "1=+165:2;:2;6=+165:2;:2" --seconds 12 --pcap <dir>/drive.pcap
+```
+
+402 stick frames at 50.0 Hz, every one `cmd_type 0x00`, `0x02 -> 0x09`, 11-byte payload, mask derived
+from the offsets (1 for the `ch1` phase, 2 for the `ch6` phase), every uncommanded channel exactly 0.
+The `48/08` feedback says the robot did what each phase asked:
+
+| run | `ch1 +165` 2 s → translate | `ch6 +165` 2 s → rotate | neutral phases |
+|---|---|---|---|
+| app connected (`app_on_drive2.pcap`) | `pos.x` +0.021 → **+0.306 m** | `pos` held ~0.30 while `yaw_cur` reached **+34.9°**, `yaw_ground` +16.1 → −65.9° | `pos.x` 0.304–0.307, `vgnd` ≈ 0 |
+| app disconnected (`app_off_drive.pcap`) | `pos.x` +0.272 → **+0.516 m** | `pos` held ~0.49 while `yaw_cur` reached **+37.3°**, `yaw_ground` −4.3 → **−94.3°** | held 0.511–0.513 |
+
+Position flat while yaw swings is the signature of rotating in place, so both axes are attributed to
+the channel that was deflected, not to a shove. The two runs agree to within 0.05 m and 2.4°.
+
+**What made the difference is the app's session, and the state is sticky for the boot (VERIFIED as a
+difference; what sets it is not yet known).** Earlier in the *same* boot, with the app never
+connected, the byte-identical frame produced **no motion at all** — and that run was not a dead link:
+manage was acked and `0x09` (hdvt, the frame's recipient) pushed 117 frames to us during it
+(`base_drive.pcap`). So: same boot, same frame, minutes apart, the only difference an app session that
+had connected in between. Then the app was disconnected and the frame still worked, so whatever the
+app armed is **robot-global and outlives the app's own connection** — our peer is a different socket
+on a different port.
+
+**The telemetry subscription behaves the same way, and an earlier claim needs correcting.** On the
+fresh boot with no app, a 20 s listen received **zero** `48/08` (`base_listen.pcap`). After the app
+had connected and driven, our sessions received **78 `gimbal_pos` pushes at 9.9 Hz plus 8 motion
+pushes at 1 Hz, without ever sending `48/03`** — and still received them after the app disconnected.
+So the earlier reading ("our sessions receive both without ever subscribing, therefore sticky
+robot-side state") was right about the stickiness and wrong about the scope: it is sticky **within a
+boot**, armed by an app session, and a cold boot clears it. `calib.pcap`'s 617 pushes were all
+downstream of an app session.
+
+Two details worth having:
+
+- **`48/08` pushes ride frame `cmd_type 0x40`, not `0x00`** (`40@48/08 x86`). Decoders that key on
+  `cmd_set`/`cmd_id` alone are fine; anything that assumes pushes are `cmd_type 0` is not.
+- **A second concurrent session of ours is locked out (INFERENCE, one observation).** While a listen
+  session was open, a new `--manage` from a different local port got **0 received / 411 sent** and no
+  manage reply (`app_on_drive.pcap`). One peer slot per `link_id` would explain it. Practical rule:
+  one client at a time — and a `rx 0` capture means we never got the slot, it is not evidence about
+  the frame.
+
+**Calibration signal, not yet a calibration (INFERENCE).** 2 s at 165/660 moved the robot ~0.25 m and
+turned it ~90°, which puts full scale near ~0.8 m/s and ~180 deg/s — against the 3.5 m/s and 600 deg/s
+both downstream ports claim as documented convention. A proper pass with >=4 s holds is owed
+(`04_next_steps.md`), and `gimbal_pos` at 10 Hz is now the instrument for it.
+
+**The arming frame is `40/3f/09` with a 236-byte config blob, replayed from a capture (VERIFIED
+live, 2026-12-01, same boot as the runs above).** A cold boot clears the enable -- reproduced, not
+inferred: after a power cycle with the app never opened, the byte-identical stick frame produced no
+motion and no `48/08` (`reboot2_drive.pcap`, `reboot2_listen.pcap`), exactly as on the first cold
+boot. Then replays into our own session on that same unarmed boot, using
+`--stick-setup <app capture> --stick-setup-window 31 --setup-ids ...`:
+
+| replay | result |
+|---|---|
+| app's first 3 s burst (21 frames: `48/01`, `48/03`, `48/04`, `3f/04`, `3f/77`, `3f/19`, `00/4f`, `02/54`, `07/30`, `3f/a3`, `3f/fe`, `00/01`) | **telemetry armed** (`48/08` x96), **no motion** -- position frozen at -0.115/+0.030, `yaw_cur` exactly 0.0 |
+| the app's *second* burst, small frames only (`3f/b3`, `3f/5b`, `3f/59`, `3f/0a`, `3f/57`, `07/39`, `00/32`, `02/34`, `3f/1f`, `0a/a3`) | no motion, same frozen position |
+| same plus **`3f/09`** (236 B) | **moved**: `pos.x` -0.115 -> **+0.199 m** on the `ch1` phase, held through neutral, `yaw_cur` to **+36.0 deg** on the `ch6` phase |
+
+So the enable and the telemetry subscription are **two different states**: the connect burst carries
+the subscription (`48/03`), the later burst carries the enable. That also explains why the earlier
+"replay the connect sequence" bisect kept coming up empty -- the arming frame is not in the connect
+sequence at all. It arrives at t=29.7 s into the app session, well after connect, in a burst that
+also contains `3f/59`=02, `3f/0a`=0100 and `3f/57`, none of which is sufficient on its own.
+
+**What the blob is.** `3f/09` payload: `0d000000` = 13 entries, then 12-byte `key u32 / value u32`
+records -- keys 1001..1010 and 1030..1033 with values 0, 1, 180000, 1200, 100, 10, 0, 3000, 1500, 1,
+0, 1, 1 -- followed by 5 16-byte range records (id, default, min, max, flag), e.g. `4d04 3075 0000
+0100` = id 1101 default 30000, `4e04 1027` = 1262 default 10000. It is a parameter-table write to
+hdvt (`0x09`), the same shape as the `3f/21` parameter reads. Which of the 13 keys carries the
+enable is **not yet known**; the values 1030=1, 1032=1, 1033=1 are the obvious candidates.
+
+**Caveats.** The blob is replayed verbatim from this robot's own app session, so it re-applies
+config the app already wrote rather than inventing values -- but it is a config write to hdvt and may
+be persisted, so treat "reboot undoes it" as unproven until tested. Necessity is established within
+the tested set (the small frames without `3f/09` do nothing); whether `3f/09` alone is *sufficient*
+is the next test, and each sufficiency test needs a fresh boot because the enable does not reset on
+its own.
+
+**The 62-byte motion push is condition-gated, the 11-byte `gimbal_pos` push is not (VERIFIED as a
+difference; the condition is an INFERENCE).** Once `48/01`+`48/03`+`48/04` are subscribed from our
+own socket, `gimbal_pos` arrives at ~10 Hz every time -- 84, 124 and 119 pushes in three separate
+12-14 s windows. The 62 B motion push (the only carrier of `ns_pos`/`ns_vel`) appeared in the first
+two runs of a boot (8 pushes each) and then stopped entirely: replaying the app's whole connect
+burst again on the *same* boot, replaying `3f/04` alone, and arming the media path all produced
+**zero** 62 B pushes, while `gimbal_pos` kept flowing. A command that is replayed identically and
+sometimes works is not a gate, so the motion push looks like it depends on the robot's own
+visual-odometry estimate being good rather than on any request (INFERENCE: the robot had been driven
+0.4 m and turned 35 deg between the runs). Practical consequence for calibration: **trust
+`gimbal_pos` yaw for rotation, and measure translation by tape or by yaw-referenced landmarks** --
+do not plan a calibration pass around `ns_pos`, and do not read a missing 62 B push as a lost
+subscription.
+
 ### 1.10 Position and velocity telemetry on 10607 — the app's 1 Hz push, decoded (VERIFIED)
 
 The arm sequence is not opaque replay: it is the on-robot SDK's own gimbal+chassis subscription, and
