@@ -575,12 +575,12 @@ left below is calibration, channel coverage and ports, not getting a door open.
       deflected at a time under mask 3 and watch the `48/08` shooter fields plus whether the wheel
       spins. Both ports now carry drive, chassis yaw, gimbal pitch and the fire bit; nothing wires a
       channel to spin-up yet.
-* [ ] **Send bit 85 ourselves.** The direction is settled — the app's bit causes `RM/SHOOT_EVENT`
-      with a measured 0.08-0.09 s latency, and the negative control is clean (0 bit-85 frames, 0
-      events in `app_drive.pcap`). What is still ours to prove is that **our** frame fires it:
-      `tools/sw_v2_client.py --host <robot> --stick "<centred>" --stick-fire` and watch for `3f/50`
-      back — the gel blaster spinning up is the operator's confirmation. It is the cheapest
-      remaining protocol win: it is the only actuator on this transport besides the drivetrain.
+* [x] **Send bit 85 ourselves.** **VERIFIED 2026-12-01, causally, from our own frame.** Two boots,
+      `--stick "<centred>" --stick-fire`: 18 `3f/50` `RM/SHOOT_EVENT` pushes with payload
+      `0000803f0100`, first event 0.08 s after the first bit-85 frame, and the operator watched balls
+      leave the launcher. The negative control holds in the same runs (no `--stick-fire`, no events).
+      So the full actuator set reachable from our frames is translation, chassis yaw, gimbal pitch and
+      firing — no session key, no app, no robot-side change. `14_raw_protocol_spec.md` §1.14.
 * [ ] **Close the eight unnamed ids in `18_app_command_table.md`.** The census names 27 of the 35
       pairs the app uses; seven print `(unnamed)` because the SDK stops naming them (`02/e4`, `3f/03`,
       `3f/0e`, `3f/1f`, `3f/59`, `3f/5b`, `3f/77`, `07/3f`). Two are worth the effort: **`3f/0e`** is
@@ -601,8 +601,45 @@ left below is calibration, channel coverage and ports, not getting a door open.
       translation spread and which client's axis wins, then swap.
 * [ ] **Drive the robot from the 3DS over 10607.** The C port (`robomaster_3ds`: `src/swv2.{h,c}`,
       `src/swlink.{h,c}`) builds and its host tests pass against the same golden vectors as the
-      TypeScript codec, but the 3DSX has never been run against hardware — the handheld's WiFi and
-      the real actuation path are the unverified part. Start in its `L` slow mode.
+      TypeScript codec, and it now sends the whole verified recipe itself — manage, `3f/09`, the five
+      `48/*` subscriptions, sticks — from `swlink_tick()` the moment its session comes up. What has
+      **never** been run against hardware is the 3DSX itself: the handheld's WiFi client, its UDP
+      stack under the 50 Hz stick stream, and whether the robot accepts a session from that MAC at
+      all. Start in its `L` slow mode, on the AP preset. Pending sub-tests, in order: (a) session up
+      and `arm 1` on the HUD, (b) `gimbal_pos` arriving at ~10 Hz, (c) a yaw command moving the
+      chassis, (d) the `STA` preset (`STA_IP`, robot joined to your LAN) on a cold boot.
+
+* [ ] **Actuation over STA, on a cold boot.** The session half is done and recorded
+      (`14_raw_protocol_spec.md` §1.12): the robot restores STA mode by itself after a power cycle with
+      no app and no cable, and manage + `3f/09` + the five `48/*` frames all get acked over the LAN,
+      with `gimbal_pos` at 10.7 Hz. What has **not** been done is watching it drive on that path — the
+      run was telemetry-only because the floor was not clear. One yaw phase at ~25% travel, eye on the
+      robot, closes it. Related correction from the same runs: the frame `seq` field is **not** a
+      boot-age indicator (the cold boot started at 3250, the warm run at 945), so boot evidence has to
+      be physical or the 40927 advertisement gap.
+* [ ] **Bisect the 236-byte `3f/09` parameter write.** The enable is one frame, but it is a
+      parameter table, and which record carries the enable is still unknown — DJI's own SDK names the
+      command `RM/GAME_STATE_SYNC`, which fits a gameplay-mode switch more than an actuation gate, so
+      the honest reading is "this write opens the gate", not "key X does". Structure is now decoded
+      (§1.9): three count-prefixed u32 lists — 13 `(id,value)`, 5 `(id,value)`, 5
+      `(id,value,flag,ref)`. Candidates, cheapest first: **`1030=1`, `1032=1`, `1033=1`**, then
+      `1002=1`; `1006` is absent from the first list, which is itself a hint that ids are optional.
+      Two rules for the probe: each list's count prefix must be rewritten with the record, or the
+      robot parses a corrupted table rather than a partial one; and list 3's fourth field **references
+      a list-2 id** (`1101`→`1502`), so dropping a middle record breaks a survivor. Every trial needs
+      a power cycle, because the state is boot-scoped. `tools/gen_arm_setup.py` regenerates both
+      ports' tables from a capture, so a bisect result should land there, not in a hand-edit.
+* [ ] **Is the `3f/09` blob robot-specific, and does it persist?** It was captured from this robot's
+      own app session and is replayed verbatim, so nothing here proves it works against a different
+      S1, and nothing proves the robot does not simply remember the write across a reboot — the
+      "power cycle clears it" evidence is that our frames stop working, not that the flash is
+      untouched. Probe with a second robot if one ever appears: replay our blob cold, and separately
+      check whether an app-armed robot still drives after a reboot with no client sending anything.
+* [ ] **`logcat` during a working drive.** Still INFERENCE that hdvt's `req add false` and
+      `duss_event_send() error: -1001` spam is benign background noise; it has only ever been read
+      from failing runs. One capture during a drive we know is moving turns it into a filter we can
+      ignore forever, and it is the only way to see *why* the 62-byte motion push is condition-gated
+      — the gate is currently inferred from its absence, never observed from the inside.
 * [ ] **Blackbox ports as a bridge-free telemetry source** — TCP 8916
       (`dji_blackbox`) streams records on connect with no auth.  Worth a parser:
       it would give telemetry with *zero* robot-side software, leaving the bridge

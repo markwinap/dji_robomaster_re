@@ -62,7 +62,7 @@ decimal fields read as hex digits: host 906 → `@/duss/mb/0x906`, host 900 →
 | **20020** | UDP | DUML command + telemetry channel (everything in §6–§8) | **FALSIFIED on fw 00.06.0521** — closed on the real robot and **no `dji.json` route item exists** for it, so the server is never created (`16_route_table.md` §16.4). Still VERIFIED on sim, and still the port to use on any build that does serve it |
 | **30030** | UDP | connection proxy — answers `3f/d4` only | **FALSIFIED on fw 00.06.0521** — same reason as 20020. VERIFIED on sim |
 | 10100–10500 | UDP | the **client's** bound port, announced inside `3f/d4`; the client must bind it itself — the robot never picks it | VERIFIED (both implementations) |
-| 40927 | UDP broadcast | robot advertises its **SN as a plain string** (STA-mode discovery) | INFERENCE/VERIFIED-on-sim |
+| 40927 | UDP broadcast | robot advertises its **SN as a plain string** (STA-mode discovery) | **VERIFIED on hardware** (2026-12-01): `159CG9B00504BN\x00`, 12 B, from the robot's STA address source port **56789**, ~2 Hz, unprompted — see §1.12 |
 | 45678 | UDP broadcast | encrypted `STAConnInfo` blob: header `u16 sof == 0x5a5b` big-endian + app id, then encrypted body | body format not cracked; blob structure VERIFIED-on-sim |
 | 39393 | UDP | the robot's *own* bind port for the two broadcasts above | VERIFIED (sim) |
 | **40921** | TCP (default) | H.264 video stream, direction R→C | INFERENCE on hardware; VERIFIED on sim |
@@ -1453,6 +1453,41 @@ never touched, so these are *this configuration's* maxima, not the machine's. Th
 are operator eyeball estimates, so treat them as ±20%.
 
 ---
+
+### 1.12 STA mode survives a cold boot, and the recipe works over the LAN (VERIFIED live, 2026-12-01)
+
+Everything above was measured with the laptop joined to the robot's own AP (`192.168.2.1`). It was
+re-run against the robot **joined to a normal LAN**, and the robot got there by itself: after a power
+cycle with **no app, no adb, no USB cable attached**, it came back as a DHCP client at
+`192.168.1.172`, MAC `60:60:1f:cd:f8:d5` (DJI OUI), confirmed both from the router's client list and
+from its own 40927 advertisement. So STA is not a mode the app has to re-establish per boot — the
+robot restores it from its own config, and the address held across the reboot.
+
+The verified recipe ran unchanged over that path (`sta_cold_boot.pcap`): manage acked, `3f/09` acked
+with a 1-byte retcode, `48/01` + `48/03`×2 + `48/04` acked, then **64 `gimbal_pos` pushes at 10.7 Hz**
+and the type-2 video stream. Nothing about the transport cares which WiFi mode carried it. Actuation
+on that particular boot was **not** tested — that needs a clear floor, and it is the one open item of
+this section (**pending**, not negative).
+
+**Correction: the frame `seq` field is not a boot-age indicator.** The working assumption had been
+that a fresh boot shows `02/e4` frame `seq` restarting near 0. It does not. Two runs, minutes apart,
+same robot:
+
+| run | `02/e4` first frame seq | `48/08` | `3f/a5` | `07/80` | `3f/12` |
+|---|---|---|---|---|---|
+| before the power cycle | 945 | 946 | 2115 | 232 | 134 |
+| after the power cycle | **3250** | 3251 | 2739 | 508 | 271 |
+
+The cold boot started *higher*, not at zero, and each `cmd_set` carries its own counter — so these are
+per-source counters advanced by traffic we are not seeing (the robot's own internal consumers), not
+session counters and not boot counters. **Boot evidence has to be physical or network-level**: the
+operator power-cycles, the 40927 advertisement stops and resumes, the AP appears or disappears. A
+`seq` value proves nothing on its own.
+
+The cold boot also reproduced the condition-gating of §1.10 from the other side: **zero** 62-byte
+motion pushes in 16 s while `gimbal_pos` ran at 10.7 Hz on the same `48/08` subject. A client that
+subscribes correctly can still get only the 11-byte push, so a missing motion report must never be
+treated as a link fault.
 
 ## 2. Frame codec (DUML v1)
 
