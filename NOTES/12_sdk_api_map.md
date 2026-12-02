@@ -165,6 +165,30 @@ the whole discovery/connection handshake is a gen-B concept — a gen-A client o
 has no network to fake, and a fake robot for gen-A has to be a local daemon on the same
 machine.
 
+**On real hardware step 1 is half-broken (VERIFIED live + on-robot logs, 2026-12-01).** With the
+robot joined to a home WiFi (STA mode, `192.168.1.172`), a listener on that LAN saw the SN
+advertisement on **40927 at ~2 Hz** and **nothing at all on 45678** — no `STAConnInfo` blob ever
+arrives, so `ConnectionHelper.wait_for_connection` cannot complete. The robot's own blackbox logs
+(`blackbox_logs/network/NETWORK0*.DAT`) show why, at exactly the same 2 Hz cadence (median interval
+between attempts 0.500 s, 1 088 attempts in one log, 24 000+ across the set):
+
+```
+I/DUSS&5c [  net_broadcast_session:1433]: connection port is 0
+E/DUSS&5c [              pack_rbi:1384]: Can not get dev_id and dev_index from , ret = -1
+I/DUSS&5c [              pack_rbi:1393]: 2 pair 0, connected 0, ip 192.168.1.58, mac 60:60:1f:cd:f8:d5, session_id
+I/DUSS&5c [              pack_rbi:1397]: session_id data = 0x0 0 0 0 0 0 0 0
+E/DUSS&5c [  net_broadcast_session:1470]: socket send error Invalid argument, 1
+E/DUSS&5c [  net_broadcast_session:1509]: broadcast session info fail 0x55
+```
+
+`connection port is 0` on **every** attempt in every log, and not one success line anywhere. So the
+session half of the advertisement is not mis-routed or filtered — the robot has no session to
+advertise and the send is never attempted with a valid destination. The honest reading is that
+**45678 requires an existing SDK session**, which stock firmware never has (no patched `dji.json`,
+no SDK service), so discovery cannot be the entry point here and a client must be handed the
+robot's address explicitly. The link to the DJI app showing a QR-code / connect-manually prompt in
+STA mode instead of listing the robot is **INFERENCE**.
+
 The sim does **not** gate actuation on SDK mode — `Commands::set_enable_sdk(false)` only
 clears hit/vision events and publishers (`command.cpp:147-157`). So a script that works
 against the sim can silently depend on state the real robot would refuse.

@@ -1353,6 +1353,11 @@ class Client:
         self.rx_stream: dict[int, int] = {}
         # set by --record-video: link_id -> [H.264 payload], filled by _show
         self.video_out = None
+        # filled by drive(): how many 48/08 motion pushes and how many acked
+        # replies (cmd_type & 0x80) the robot actually sent us.  A drive() with
+        # motion_total == 0 has no evidence either way -- see NOTES/14 §1.10.
+        self.motion_total = 0
+        self.ack_total = 0
         self.video = {}
         # set by --pcap: path of a pcap holding every packet we sent and received
         self.pcap_path: str | None = None
@@ -1639,6 +1644,35 @@ def setup_frames(pcap: str, window: float = 3.0) -> list:
     return uniq
 
 
+def filter_setup(frames: list, spec: str) -> list:
+    """Keep only the setup frames whose (cmd_set, cmd_id) match `spec`.
+
+    Comma-separated `set/id` in hex, either half optionally `*`: `3f/09,3f/0a`,
+    or `3f/*`. A leading `-` excludes instead: `*/20,-3f/09` keeps every id 0x20
+    except the RM one. This exists to bisect *which* captured frame carries a
+    robot-side enable — a whole-burst replay proves one does, and nothing else in
+    the note pins down which.
+    """
+    inc, exc = [], []
+    for tok in spec.split(','):
+        tok = tok.strip()
+        if not tok:
+            continue
+        neg = tok.startswith('-')
+        tok = tok.lstrip('-').strip()
+        s, _, i = tok.partition('/')
+        pats = (inc, exc)[neg]
+        pats.append((None if s == '*' else int(s, 16),
+                     None if i == '*' else int(i, 16)))
+
+    def hit(pats, fr):
+        return any(s in (None, fr["cmd_set"]) and i in (None, fr["cmd_id"])
+                   for s, i in pats)
+
+    return [(pt, fr) for pt, fr in frames
+            if (not inc or hit(inc, fr)) and not hit(exc, fr)]
+
+
 def replay_setup(c: Client, frames: list) -> int:
     """Send the captured setup burst on our own session, same cmdset/cmd_id/dst."""
     for pt, fr in frames:
@@ -1649,8 +1683,12 @@ def replay_setup(c: Client, frames: list) -> int:
 
 def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
           mask: int | None = None, fire: bool = False,
-          keepalive: float = 1.0) -> int:
+          keepalive: float = 1.0) -> float:
     """Stream the app's stick frame through a phase script, and prove what moved.
+
+    Returns the largest position spread seen in any phase, in metres: the same
+    number the `DRIVE`/`still` verdict is decided on, so a caller can assert on
+    it instead of reading the printout.
 
     Each phase prints the payload it is sending and then the **peak telemetry
     deviation seen during that phase**, using the same float offsets the --motion
@@ -1669,6 +1707,7 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
     nxt = t0
     next_ka = t0 + keepalive
     sent = 0
+    best_pos = 0.0
     for i, (label, chans, secs) in enumerate(phases, 1):
         pay = build_stick_payload(chans, mask, fire)
         # Bell + a wide marker: a calibration where someone is watching the robot
@@ -1698,9 +1737,12 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
                     if not fr["len_ok"] or not fr["crc_ok"]:
                         continue
                     rx[(fr["cmd_type"], fr["cmd_set"], fr["cmd_id"])] += 1
+                    if fr["cmd_type"] & 0x80:
+                        c.ack_total += 1
                     if (fr["cmd_type"], fr["cmd_set"]) == (CMD_TYPE_REQ_ACK, 0x48) \
                             and len(fr["payload"]) == TELEMETRY_PAYLOAD_LEN:
                         ntel += 1
+                        c.motion_total += 1
                         for k, off in enumerate(MOTION_FIELDS):
                             vals[k].append(
                                 struct.unpack_from("<f", fr["payload"], off)[0])
@@ -1720,6 +1762,7 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
         # holds only a sample or two — hold each phase >=4 s to measure anything.
         pos = max(spread[:2])
         vel = max(spread[2:])
+        best_pos = max(best_pos, pos)
         delta = [(v[-1] - v[0]) if len(v) > 1 else 0.0 for v in vals]
         print(f"[{time.time()-t0:6.2f}s]   telemetry x{ntel:3d}  "
               + "  ".join(f"{FIELD_LABELS[off]} d{delta[i]:+6.2f} "
@@ -1732,9 +1775,13 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
                   "push is 1 Hz, so hold phases >=4 s before trusting a number here")
     el = time.time() - t0
     print(f"\n{sent} stick frames in {el:.1f}s = {sent/el:.1f} Hz")
+    # rx is keyed by the full (cmd_type, cmd_set, cmd_id) triple: keying it by
+    # (set, id) only used to merge the app's acked requests into the same row as
+    # its unacked ones, and the unpack here had not caught up with that.
     print("robot replies: " + (", ".join(
-        f"{cs:02x}/{cid:02x} x{n}" for (cs, cid), n in rx.most_common(8)) or "none"))
-    return 0
+        f"{ct:02x}@{cs:02x}/{cid:02x} x{n}"
+        for (ct, cs, cid), n in rx.most_common(8)) or "none"))
+    return best_pos
 
 
 def stick_decode(pcap: str) -> int:
@@ -1837,6 +1884,10 @@ def main() -> int:
                          "before driving (sticks alone reach hdvt but do not actuate)")
     ap.add_argument("--stick-setup-window", type=float, default=3.0,
                     help="how many seconds of the capture to treat as setup")
+    ap.add_argument("--setup-ids", default=None,
+                    help="with --stick-setup, replay only these set/id pairs "
+                         "(hex, '*' ok, '-' excludes): '3f/09,3f/0a', '3f/*'. "
+                         "Bisects which setup frame carries the enable.")
     ap.add_argument("--listen", action="store_true", help="decode traffic for --seconds")
     ap.add_argument("--seconds", type=float, default=10.0)
     ap.add_argument("--show-all", action="store_true")
@@ -1887,15 +1938,19 @@ def main() -> int:
         phases = parse_stick_spec(spec)
         if a.stick_setup:
             frames = setup_frames(a.stick_setup, a.stick_setup_window)
-            print(f"replaying {len(frames)} setup frames from {a.stick_setup}")
+            if a.setup_ids:
+                frames = filter_setup(frames, a.setup_ids)
+            print(f"replaying {len(frames)} setup frames from {a.stick_setup}"
+                  + (f" matching {a.setup_ids}" if a.setup_ids else ""))
             replay_setup(c, frames)
             time.sleep(1.0)
         print(f"driving {a.host}:{a.port} dst 0x{a.stick_dst:02x} "
               f"at {a.stick_hz:g} Hz, {len(phases)} phases, "
               f"mask={'auto' if a.stick_mask is None else a.stick_mask}, "
               f"fire={'set' if a.stick_fire else 'clear'}")
-        return drive(c, phases, hz=a.stick_hz, dst=a.stick_dst,
-                     mask=a.stick_mask, fire=a.stick_fire)
+        drive(c, phases, hz=a.stick_hz, dst=a.stick_dst,
+              mask=a.stick_mask, fire=a.stick_fire)
+        return 0
     poll = None
     if a.send:
         cs, cid = (int(x, 16) for x in a.send.lower().split("."))

@@ -509,6 +509,17 @@ left below is calibration, channel coverage and ports, not getting a door open.
       the robot answers `00/01`, `40/48`, `00/02` and streams video — all `enc=0`, no key. The
       codec is VERIFIED on 1 817 live frames and the app itself sends no encrypted traffic over
       WiFi (`14_raw_protocol_spec.md` §1.3, §1.7). No DJI-app-session experiment needed.
+* [ ] **Does actuation need something a reboot clears?** Every drive we measured happened in a
+      session where the DJI app had connected first, and the one run where our session drove
+      nothing also pushed no `48/08` and acked nothing at all — so the bisect that concluded "no
+      connect replay is needed" is **void** (§1.10). Two hypotheses, one cheap order: first prove
+      the link is healthy (ping, then drive with the official app while our client only listens),
+      then send our own stick frame in the same window with **no replay at all**. If ours moves it,
+      the enable is session state the app sets robot-globally and the replay question is moot; if
+      ours does not, bisect starting from **`3f/77`** — the one unnamed request the app sends that
+      the robot actually acks (§1.10) — with `tools/enable_probe.py --probe` and
+      `tools/cmd_probe.py`. `enable_probe.py` now refuses to print a verdict with no samples, which
+      is what let the void run look like a result.
 * [ ] **Measure stick travel → speed.** The channel map and the mask gate are VERIFIED, the *gain*
       is not: both downstream ports claim full authority (±660 = 3.5 m/s / 600 deg/s, the `3f/21`
       maxima) as a documented convention, not a calibration. That gap is now **measurable** — the
@@ -518,7 +529,9 @@ left below is calibration, channel coverage and ports, not getting a door open.
       --stick-calib` prints per-field delta and spread for position and velocity, and
       `robomaster_web`'s `npm run live:stick` prints position delta and peak |v| per phase, so the
       measurement is one run away. Hold each phase **≥4 s**: at 1 Hz a 2 s phase is ~2 samples,
-      and the tool warns under 3. Keep travel at 0.25 (±165): full ±660 crosses 2 m of clear
+      and the tool warns under 3. Only the drivetrain gain is open, though: the 11-byte `48/08`
+      push is `gimbal_pos` at 10 Hz (§1.10), so a gimbal pitch or yaw phase already has ~20 angle
+      samples per 2 s and needs no extra instrumentation. Keep travel at 0.25 (±165): full ±660 crosses 2 m of clear
       floor in well under a second. Judge by position delta, not velocity peak — velocity keeps
       drifting after a stop. Feed
       the result back as the `--swv2-stick-scale[-z]` defaults and record the numbers in
@@ -536,14 +549,16 @@ left below is calibration, channel coverage and ports, not getting a door open.
       frames deflect them), so their meaning has never been exercised. Shooter spin-up is the
       obvious guess (**GUESS, untested**). Firing itself is no longer open — it is **bit 85 of the
       stick payload**, not a channel and not a separate frame (155 app frames in 9 runs against 16
-      robot `RM/SHOOT_EVENT`; the app sends zero `RM/SHOOT_CMD`). Probe: drive with one channel
+      robot `RM/SHOOT_EVENT`; the app sends zero `RM/SHOOT_CMD`, and two AP-mode captures put the
+      first bit-85 frame 0.08-0.09 s before the first event). Probe: drive with one channel
       deflected at a time under mask 3 and watch the `48/08` shooter fields plus whether the wheel
       spins. Both ports now carry drive, chassis yaw, gimbal pitch and the fire bit; nothing wires a
       channel to spin-up yet.
-* [ ] **Confirm bit 85 by sending it.** The fire reading is correlation from one capture, not a
-      driven test. Probe: `tools/sw_v2_client.py --host <robot> --stick "<centred>" --stick-fire`
-      and watch for `RM/SHOOT_EVENT` (`3f/50`) back — the gel blaster spinning up is the operator's
-      confirmation. That promotes it from VERIFIED-correlated to VERIFIED, and it is the cheapest
+* [ ] **Send bit 85 ourselves.** The direction is settled — the app's bit causes `RM/SHOOT_EVENT`
+      with a measured 0.08-0.09 s latency, and the negative control is clean (0 bit-85 frames, 0
+      events in `app_drive.pcap`). What is still ours to prove is that **our** frame fires it:
+      `tools/sw_v2_client.py --host <robot> --stick "<centred>" --stick-fire` and watch for `3f/50`
+      back — the gel blaster spinning up is the operator's confirmation. It is the cheapest
       remaining protocol win: it is the only actuator on this transport besides the drivetrain.
 * [ ] **Close the eight unnamed ids in `18_app_command_table.md`.** The census names 27 of the 35
       pairs the app uses; seven print `(unnamed)` because the SDK stops naming them (`02/e4`, `3f/03`,

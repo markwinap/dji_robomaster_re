@@ -23,7 +23,54 @@ userspace on a Leadcore LC1860 SoC, running DJI's native service stack. No Java 
 
 ## ADB connection
 
-### USB (primary — device is already in ADB mode over USB)
+### Enabling ADB on a production unit — VERIFIED procedure, do this first
+
+A production S1 boots with **no `adb` in the USB gadget** (`start_dji_system.sh` only adds
+it when `in_whitelist.sh` passes, and this unit has no whitelist `.sig` — see
+*Debug gating & ADB enablement*). So after a cold boot `adb devices` is empty and the
+gadget enumerates without ADB. The route that works on this unit is **not** the DAAK
+secure-debug path (that password is rejected here) — it is the official app's
+**DIY-programming Python runner**, which executes user code **as root** on the robot:
+
+1. Put the robot in **AP mode** and join its network (`RMS1-cdf8d5` / `12341234`).
+2. Open the DJI app, connect to the robot.
+3. Go to **LAB → DIY programming → Python**.
+4. Run this script in that editor:
+
+   ```python
+   def root_me(module):
+       __import__ = rm_define.__dict__['__builtins__']['__import__']
+       return __import__(module, globals(), locals(), [], 0)
+
+   builtins = root_me('builtins')
+   subprocess = root_me('subprocess')
+   proc = subprocess.Popen('/system/bin/adb_en.sh', shell=True,
+                           executable='/system/bin/sh',
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+   ```
+
+   The DIY runner sandboxes `__builtins__`, but the imported SDK module `rm_define`
+   still carries the **real** `__import__` in its globals — recovering it from there
+   escapes the sandbox, and `subprocess` then runs as the runner's uid, which is root.
+5. Plug USB to the host → `adb devices` shows `0123456789ABCDEF device`.
+
+Verified live (2026-12-01): after running it, `/tmp/dji/secure_debug` is rewritten
+(`NonSecurePrivilege` = `adb_en.sh`'s default level, i.e. called with **no argument**),
+`init.svc.adbd` = `running`, `service.adb.root` = `1`, `service.adb.tcp.port` = `-1`
+(USB only), `secure.debug` = `true`, and
+`sys.usb.config` = `sys.usb.state` = `rndis,mass_storage,bulk,acm,adb`.
+
+The interpreter it runs inside is visible the whole time as
+`root 543 1 /data/python_files/bin/python` — a **root Python started at boot** by
+`init.svc.dji_scratch` (`dji.scratch_service=1`), not a process the app spawns per
+script. So this is arbitrary root code execution on the robot through the official app,
+with no hardware mod and no signature bypass. It is also the reason `busybox devmem`
+pinmux writes in `adb_en.sh` (which enable the debug UART) succeed.
+
+> `adb_en.sh` writes `/tmp/dji/secure_debug`, which is under `/tmp` — expect it to be
+> gone after a reboot, so re-run the script whenever ADB disappears.
+
+### USB (primary)
 
 USB composite gadget enumerates as **DJI `0x2CA3:0x001F`** (vendor "DJI", product "DJI",
 serial `0123456789ABCDEF` — a dummy serial, same for every S1), exposing ADB + RNDIS
@@ -1266,12 +1313,21 @@ fi
 
 **Observed on this unit:** `/tmp/dji/secure_debug` (`NonSecurePrivilege`) is written
 ~2 min after every reboot even though the whitelist gate is false and no app was
-manually connected → the paired app/Studio (robot joins LAN `SIMPLE`/192.168.1.58 at
-boot) auto-issues the secure-debug command → `dji_sys` → `secure_debug.sh` (DAAK ok) →
-`adb_en.sh`. That is why USB ADB works on this production unit. If the app never
-reconnects, ADB would come up **without** adb function — keep ADB-over-USB sessions as
-the recovery path. (The stock script's "disable uart" `devmem` lines are commented out,
-so the ttyS1 console pinmux stays enabled regardless.)
+manually connected.
+
+> **Retraction (2026-12-01).** The explanation offered here earlier — that the paired
+> app/Studio *auto-issues* the secure-debug DUML command with a valid DAAK-derived
+> password — is **wrong**, and the DAAK route was already shown to fail on this unit
+> ("invalid input key"). The marker is written by **our own code execution**: the app's
+> LAB → DIY programming → Python runner executes as **root** and calls
+> `/system/bin/adb_en.sh` with no argument, which is exactly why the file contains
+> `NonSecurePrivilege`, that script's default `$level`. Confirmed live: marker mtime
+> tracks the DIY script run, not boot, and the DIY interpreter is visible as
+> `root 543 1 /data/python_files/bin/python`. See *Enabling ADB on a production unit*
+> above for the procedure. The DAAK path remains unexploited and is not needed.
+
+(The stock script's "disable uart" `devmem` lines are commented out, so the ttyS1
+console pinmux stays enabled regardless — and `adb_en.sh` actively enables it.)
 
 ## Workspace contents
 

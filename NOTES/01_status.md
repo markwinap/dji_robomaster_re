@@ -23,6 +23,56 @@ firmware `00.06.0521`, connected over USB ADB as root.
 | SSH over USB | `adb forward tcp:2222 tcp:22` then `ssh -p 2222 root@127.0.0.1` |
 | SSH over WiFi | `ssh root@<ip>` after `ifconfig wlan0 up && dhcpcd wlan0` |
 
+### How ADB actually gets enabled — VERIFIED (corrects an earlier inference)
+
+A production unit boots with **no `adb` function** on the USB gadget, so `adb devices` is
+empty after a cold boot. The route that works here is the official app's DIY-programming
+**Python runner**, which executes user code **as root**:
+
+1. Robot in **AP mode**, join `RMS1-cdf8d5` / `12341234`, connect the DJI app.
+2. **LAB → DIY programming → Python**, then run:
+
+```python
+def root_me(module):
+    __import__ = rm_define.__dict__['__builtins__']['__import__']
+    return __import__(module, globals(), locals(), [], 0)
+
+builtins = root_me('builtins')
+subprocess = root_me('subprocess')
+proc = subprocess.Popen('/system/bin/adb_en.sh', shell=True,
+                        executable='/system/bin/sh',
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+```
+
+The DIY runner restricts `__builtins__`, but the SDK module `rm_define` still holds the
+real `__import__` in its globals — taking it from there escapes the sandbox, and
+`subprocess` inherits the runner's uid, which is **root**.
+
+Verified live (2026-12-01, uptime 1334 s, marker mtime 18:49 = the script run, not boot):
+
+| Check | Result |
+|---|---|
+| `/tmp/dji/secure_debug` | `NonSecurePrivilege` — `adb_en.sh`'s default `$level`, i.e. called with **no argument** |
+| `init.svc.adbd` / `service.adb.root` | `running` / `1` |
+| `service.adb.tcp.port` | `-1` → USB only, no TCP adb |
+| `sys.usb.config` = `sys.usb.state` | `rndis,mass_storage,bulk,acm,adb` |
+| DIY interpreter | `root 543 1 /data/python_files/bin/python` — started at boot by `init.svc.dji_scratch` (`dji.scratch_service=1`), **not** spawned per script |
+
+Consequences worth keeping:
+
+* **Arbitrary root code execution on the robot through the official app** — no hardware
+  mod, no signature bypass, no `/system` patch. This is the entry point every other
+  on-device result in this repo depends on.
+* The earlier claim that the app *auto-issues* a secure-debug command with a valid DAAK
+  password is **retracted** (see `README.md` *Debug gating & ADB enablement*); the DAAK
+  path was never used here.
+* `adb_en.sh` also writes the pinmux that **enables the debug UART**
+  (`devmem 0xe10093d0 8 0x40`, `0xe10093d4 8 0x48`) — so every session in which ADB was
+  enabled also had UART available.
+* The marker lives in `/tmp`, so expect ADB to be gone after a reboot and re-run the
+  script. (In one suite, five `adb shell reboot` cycles kept ADB up — the gadget config
+  evidently persisted across a warm reboot — but a cold boot does not carry it.)
+
 Persistence mechanism (see `tools/sitecustomize.py`):
 
 * `python3.6` auto-imports `sitecustomize.py` at interpreter start.

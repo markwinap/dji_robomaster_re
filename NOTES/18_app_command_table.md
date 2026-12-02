@@ -23,6 +23,12 @@ does not make it obvious) is written up in [`14_raw_protocol_spec.md`](14_raw_pr
 |---|---|---|---|
 | `captures/app_all.pcap` | 68.0 s | 4 199 | app connected, **drove the robot and fired** |
 | `captures/app_drive.pcap` | 29.1 s | 1 085 | app connected, **no stick input, no firing** — the negative control |
+| `app_drive_ap.pcap` | 24.0 s | 1 241 | app connected in **AP mode**, drove and fired; **no `3f/77` at all** |
+| `app_drive2_ap.pcap` | 19.0 s | 927 | same, with the `3f/77` bursts visible |
+
+The last two are in the scratch directory, not in `captures/` — they were taken over adb during the
+AP-mode session that also produced the bit-85 latency measurement (§1.9) and the `gimbal_pos`
+decode (§1.10). They are reproducible: same filter, same `-i any -s 0`, robot in AP mode.
 
 Both are captured on the robot (`tcpdump -i any -s 0`), video-free filter, so type-2 H.264 bodies are
 absent by design. They are the only durable copies; the older `app_session.pcap` / `hs.pcap` sessions
@@ -43,7 +49,7 @@ whole 68 s window, so a request/ack pair lands at 0.03 Hz and a real push lands 
 | set | cmd | n | app> | >app | Hz | payload B | name | cmd_type | what we know |
 |---|---|---|---|---|---|---|---|---|---|
 | 01 | 04 | 2322 | 2322 | 0 | 34.15 | 11 | `SPECIAL/RM_CONTROL` | 00 | **the stick frame** — actuation. §1.9 |
-| 48 | 08 | 723 | 0 | 723 | 10.63 | 11 \| 62 | `VIRTUAL_BUS/DATA_ANALYSIS` | 40 | telemetry push: 62 B carries position+velocity at 1 Hz, the 11 B push (~9.7 Hz) is uncharacterised. §1.10 |
+| 48 | 08 | 723 | 0 | 723 | 10.63 | 11 \| 62 | `VIRTUAL_BUS/DATA_ANALYSIS` | 40 | telemetry push: 62 B carries position+velocity at 1 Hz, the 11 B push is `gimbal_pos` at 10 Hz — 4× i16 at 0.1° + flags. §1.10 |
 | 02 | e4 | 339 | 0 | 339 | 4.99 | 44 | `CAMERA/(unnamed)` | 00 | constant 44-byte payload, identical in all 339. Candidate: `RM/MEDIA_SOUND_RECOGNIZE_PUSH` |
 | 3f | a5 | 305 | 0 | 305 | 4.49 | 59 | `RM/SCRIPT_BLOCK_STATUS_PUSH` | 00 | scratch/block status, pushed unsolicited |
 | 3f | 04 | 70 | 70 | 0 | 1.03 | 3 | `RM/SPECIAL_CONTROL` | 00 | the 1 Hz app keep-alive. Not actuation |
@@ -53,7 +59,7 @@ whole 68 s window, so a request/ack pair lands at 0.03 Hz and a real push lands 
 | 07 | 09 | 68 | 0 | 68 | 1.00 | 4 | `WIFI/AP_PUSH_RSSI` | 00 | |
 | 3f | 12 | 67 | 0 | 67 | 0.99 | 49 | `RM/MODULE_STATUS_PUSH` | 00 | gimbal/shooter/blaster state |
 | 3f | 50 | 16 | 0 | 16 | 0.24 | 6 | `RM/SHOOT_EVENT` | 00 | **firing feedback**, correlates with stick bit 85 (§1.9) |
-| 3f | 77 | 14 | 7 | 7 | 0.21 | 1 \| 3 | `RM/(unnamed)` | 40,c0 | args `00`, `010401`, `010201`. `SAVE_PREF` is a *Camera*-set id, so this is not SAVE_PREF |
+| 3f | 77 | 14 | 7 | 7 | 0.21 | 1 \| 3 | `RM/(unnamed)` | 40,c0 | **acked request, not a push**: ids `02`/`03`/`04` written `0`, then `1` six seconds later; every request rides type 5 and is acked on type 3 as `c0 pay=00`. `SAVE_PREF` is a *Camera*-set id, so this is not SAVE_PREF. Absent from `app_drive_ap.pcap`, where the app drove normally, so it does not gate actuation (§1.10) |
 | 00 | 4f | 10 | 5 | 5 | 0.15 | 9\|989\|473 | `COMMON/GET_CFG_FILE` | 40,c0 | config file fetch — the largest payloads on the control channel |
 | 00 | 01 | 4 | 2 | 2 | 0.06 | 0 \| 31 | `COMMON/GET_DEVICE_VERSION` | 40,c0 | **not** a keep-alive: 2 request/ack pairs in 68 s |
 | 0a | a3 | 4 | 2 | 2 | 0.06 | 2 \| 4 | `VISION/ENABLE_SDK_FUNC` | 40,c0 | |

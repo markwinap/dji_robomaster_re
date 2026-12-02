@@ -868,17 +868,34 @@ The mask **leads** the deflection — it is set the moment a finger touches and 
 after release, so mask≠0 with centred channels is normal. What never happens is a deflected
 channel with its mask bit clear: **3146/3146** mask-0 frames have ch0 and ch1 at centre.
 
-**Bit 85 is the fire button (VERIFIED-correlated; live test owed).** In `app_all.pcap` — one
-session in which the operator drove and then pressed the fire button — **155 of 2 322** stick
-frames set bit 85, and they arrive in **9 contiguous runs** — lengths 5, 1, 2, 10, 6, 6, 8, 45,
-72 frames, the longest about 2 s at the app's 34 Hz. In the same window the robot pushes **16 `RM/SHOOT_EVENT` frames** (`cmd_set 0x3f`,
-`cmd_id 0x50`, payload `0000803f0100`) — the only 16 in the whole capture. The counts match the
-runs, and the app sends **zero** `RM/SHOOT_CMD` (`3f/51`) frames, so the shot is commanded through
-the stick frame. Supporting detail: **141 of the 155** set-bit frames are on **mask 2** (the
-ch4/ch6 stick held — the right thumb, where the fire button sits) and **101 of them are fully
-centred**, i.e. the bit is independent of the mask and of the channels. The negative control is
-`app_drive.pcap`: 323 stick frames, **0** with bit 85, and **0** `SHOOT_EVENT`. Not yet promoted to
-VERIFIED because it has not been driven: `--stick-fire` sends it and watches for `3f/50` back.
+**Bit 85 is the fire button (VERIFIED, causally).** In `app_all.pcap` — one session in which the
+operator drove and then pressed the fire button — **155 of 2 322** stick frames set bit 85, and
+they arrive in **9 contiguous runs** — lengths 5, 1, 2, 10, 6, 6, 8, 45, 72 frames, the longest
+about 2 s at the app's 34 Hz. In the same window the robot pushes **16 `RM/SHOOT_EVENT` frames**
+(`cmd_set 0x3f`, `cmd_id 0x50`, payload `0000803f0100`) — the only 16 in the whole capture. The
+counts match the runs, and the app sends **zero** `RM/SHOOT_CMD` (`3f/51`) frames, so the shot is
+commanded through the stick frame. Supporting detail: **141 of the 155** set-bit frames are on
+**mask 2** (the ch4/ch6 stick held — the right thumb, where the fire button sits) and **101 of them
+are fully centred**, i.e. the bit is independent of the mask and of the channels.
+
+The correlation is now a **causal link with a measured latency**. Two AP-mode captures
+(`app_drive_ap.pcap`, `app_drive2_ap.pcap` — on-robot `tcpdump -i any`, linktype 113, taken while
+the app drove in access-point mode) put the stick frame and the event on one clock, in order:
+
+| capture | bit-85 stick frames | `3f/50` events | first bit-85 | first event | Δ |
+|---|---|---|---|---|---|
+| `app_all.pcap` | 155 / 2 322 | 16 | — | — | 9 runs, counts match |
+| `app_drive.pcap` | **0** / 323 | **0** | — | — | negative control |
+| `app_drive_ap.pcap` | 15 / 608 | 3 | t=11.89 s | t=11.97 s | **0.08 s** |
+| `app_drive2_ap.pcap` | 17 / 414 | 3 | t=17.89 s | t=17.98 s | **0.09 s** |
+
+In both AP captures the first bit-85 frame is followed under 100 ms later by the first
+`SHOOT_EVENT`, and the events then repeat every ~0.16 s while the bit is held — one 12-frame run
+(0.25 s at 48 Hz) produced 3 shots, so the robot fires at roughly 6 Hz on a held button. Nothing
+else in either capture changes at that instant: no `3f/51` `RM/SHOOT_CMD`, no other new command.
+The stick payload's bit 85 is therefore the fire **command**, not a reading of it.
+`tools/sw_v2_client.py --stick-fire` sends it and waits for `3f/50` back; that live confirmation
+from our own session is still owed, but the direction of the signal is settled.
 
 **The mask gates actuation (VERIFIED live, six runs).** `tools/sw_v2_client.py --stick-demo` replayed
 the exact frame shape at 50 Hz and the robot **answered** — manage acked, `48/08` telemetry streamed,
@@ -1134,9 +1151,9 @@ alignment in the 62-byte payload that yields sane floats across all 65 frames of
 payload byte 0 — and decoded noise.
 
 Two limits to respect: the push is **1 Hz**, because that is the `freq` the subscriber asked for, so
-a 2 s drive phase yields about two samples — use it to confirm motion happened, not to servo. And the
-11-byte `48/08` push at ~9.7 Hz (`msg_id 0x0a`) is a different subscription whose content is **not
-decoded and not characterised**; do not assume it is a heartbeat.
+a 2 s drive phase yields about two samples — use it to confirm motion happened, not to servo. The
+other `48/08` shape on the wire, the 11-byte push at ~10 Hz, is a different subject and it is the
+faster feedback channel — decoded below.
 
 **The motion gate had to be retuned, and it caught a new false positive (VERIFIED).** With the
 offsets corrected, `--motion` now reads named fields instead of anonymous floats, and it judges
@@ -1148,6 +1165,90 @@ samples. The gate now prints `ambiguous` for the first and `MOVED` for the secon
 34/46/58 ever stop being exactly zero — that all-zero triple is the alignment canary, so if it
 breaks the table is wrong, not the robot. `--stick-calib` prints per-field Δ and spread and refuses
 to be trusted under 3 samples per phase.
+
+**The 11-byte `48/08` push is `gimbal_pos` at 10 Hz (VERIFIED), and it is the feedback channel
+worth having.** Two shapes ride `48/08` and they are two different subjects:
+
+| payload | header | subject | `freq` asked for |
+|---|---|---|---|
+| 62 B | `sub_mode 0x00, msg_id 0x01` | battery + 2 unnamed + `ns_pos` + `ns_vel` | 1 Hz |
+| 11 B | `sub_mode 0x00, msg_id 0x0a` | `gimbal_pos`, uuid `0x00020009f79b3c97` | 10 Hz |
+
+The 11-byte body is 4× `i16` LE at 0.1° plus a `u8`, in the order the deployed SDK reads it
+(`rm_ctrl.py:4276-4277`): `yaw_ground`, `pitch_cur`, `yaw_cur`, `pitch_ground`, flags. At rest
+(`tel_idle.pcap`) it is `(6, 0, 0, -10, 2)` — ground yaw 0.6°, gimbal pitch 0.0°, gimbal yaw 0.0°,
+ground pitch −1.0°.
+
+VERIFIED causally, from **our own** driving in `calib.pcap`: a `ch4` deflection moved `pitch_cur`
+from −13.7° to +36.6° in about 0.3 s and held it there, while `pitch_ground` tracked it (35.5° vs
+36.6°, chassis level) and `yaw_ground` stayed at 67.5°. In the app captures `yaw_ground` follows the
+chassis (44.0° → 71.2° while `ch6` is held) and `yaw_cur` spikes ±19.7° then returns to ~0 — which
+is exactly how the S1 turns: the gimbal twists, the chassis follows, the gimbal re-centres. The
+flags byte is only ever 0 or 2 and toggles at push rate, so it is not a mode latch; the earlier
+`(return_center<<2)|option_mode` reading in §7 is unconfirmed.
+
+Why this matters more than it looks: the 1 Hz motion report gives ~2 samples in a 2 s calibration
+phase, this gives ~20, and it is gimbal angle — the thing `ch4`/`ch6` command directly. So 10607
+already carries a 10 Hz closed loop for the gimbal axes with no SDK session at all.
+
+The app arms it explicitly, on the reliable channel: `48/04 DEL_MSG pay=000201` then
+`48/03 ADD_MSG pay=020a000001973c9bf7090002000a00`, which decodes with the same layout as the 1 Hz
+subscribe — node `0x02`, `msg_id 0x0a`, `sub_config 0`, `mode 0`, one uuid `0x00020009f79b3c97`,
+`freq 10`. Our own sessions receive it anyway (617 pushes in `calib.pcap`, 548 in `axis_map2.pcap`,
+both with zero reliable packets sent), so the subscription is sticky robot-side state, not ours.
+
+**`3f/77` is an acked request, not a push (VERIFIED) — and it is not required to drive.** It is
+unnamed in the SDK's table, which is why the 3DS port's hand-typed `3f/77` payloads were noise.
+What the app actually does with it, from `app_drive2_ap.pcap`:
+
+```
+t= 8.00  pkt=5 ct=40 02->09 pay=010300      t= 8.00  pkt=3 ct=c0 09->02 pay=00
+t= 8.00  pkt=5 ct=40 02->09 pay=010400      t= 8.00  pkt=3 ct=c0 09->02 pay=00
+t= 8.00  pkt=5 ct=40 02->09 pay=010200      t= 8.00  pkt=3 ct=c0 09->02 pay=00
+t=14.08  pkt=5 ct=40 02->09 pay=010301      t=14.08  pkt=3 ct=c0 09->02 pay=00
+t=14.08  pkt=5 ct=40 02->09 pay=010401      t=14.08  pkt=3 ct=c0 09->02 pay=00
+t=14.08  pkt=5 ct=40 02->09 pay=010201      t=14.08  pkt=3 ct=c0 09->02 pay=00
+```
+
+Three ids (`0x02`, `0x03`, `0x04`) written to `0`, then six seconds later the same three written to
+`1`, every request acked on type 3 with `cmd_type | 0x80` and an empty `pay=00` body. That is a
+parameter write with a toggle, not a one-shot enable. And `app_drive_ap.pcap` contains **zero**
+`3f/77` frames while the app drove normally in it (position spread 0.13 m), so whatever it configures
+was either already set or does not gate actuation. It stays on the enabler candidate list for a
+post-reboot session, but the "obvious guess" framing is dropped.
+
+**Retraction — our `48/03 ADD_MSG` does not arm the push (VERIFIED, 2026-12-01).** The
+paragraph above is correct that the app's subscription is the SDK's gimbal+chassis
+subscribe, but it was read as *our* subscribe being what makes `48/08` arrive. It is not.
+Counting our own captures by what we actually sent:
+
+| capture | type-5 sent | type-3 acks | `48/08` received | `48/03` acked |
+|---|---|---|---|---|
+| `t_burst.pcap` | 21 | 19 | 64 | 2 |
+| `axis_map2.pcap` | 35 | 33 | 602 | 2 |
+| `t_noburst.pcap` | 0 | 0 | 130 | 0 |
+| `t_pydrive.pcap` | 0 | 0 | 32 | 0 |
+| `tel_idle.pcap` | 0 | 0 | 130 | 0 |
+| `calib.pcap` | 0 | 0 | 679 | 0 |
+
+`calib.pcap` received **679** motion pushes while sending **zero** reliable packets, so it
+sent no subscribe at all. The push is therefore **unsolicited** on 10607 — either the robot
+serves it by default, or it keeps the subscription the official app made earlier as
+robot-side session state. Either way a client that never subscribes still gets motion, and
+the earlier "53 telemetry frames proves our subscribe worked" reading is void (that run
+also sent nothing reliable).
+
+What is *not* retracted: the subscribe itself works — `80@48/03` acks appear in the two
+captures that sent it, and the ack path is the reliable channel (§9).
+
+**Open, and it confounds everything measured today (2026-12-01).** After five reboots the
+robot stopped pushing `48/08` entirely (`telemetry x 0` in every phase of the enable
+bisect), stopped acking, and then stopped answering ICMP — 100% loss. So the all-`STILL`
+bisect result is **void**: there were no motion samples to judge, and no ack for any of the
+36 replayed connect frames. It is a robot/link state, not a protocol finding, and the
+enable question is still open. The lesson for the harness: **check for `48/08` and at least
+one type-3 ack before believing any STILL/DRIVE verdict**, and treat zero telemetry as
+"no data", never as "no motion".
 
 ---
 
@@ -1615,7 +1716,7 @@ after that header.
 | 9 | servo | `0x000200095f0059e7` | 17 | `u8` bit i = servo i valid, then `u16×4` speed, `u16×4` angle — one reader unpacks these signed, one writer writes them unsigned |
 | 10 | arm | `0x0002000926abd64d` | 9 | byte 0 unused, `u32` pos_x, `u32` pos_y — **millimetres**, same axes as `3f/b5` |
 | 11 | gripper | `0x00020009124d156a` | 1 | `u8` status: 0 normal, 1 opened, 2 closed |
-| 12 | gimbal_pos | `0x00020009f79b3c97` | 9 | `i16×4` yaw_ground pitch_ground yaw pitch — all 0.1°; then `u8` flags = `(return_center << 2) \| option_mode` |
+| 12 | gimbal_pos | `0x00020009f79b3c97` | 9 | `i16×4` LE, all 0.1°: `yaw_ground`, `pitch_cur`, `yaw_cur`, `pitch_ground` — the middle two are what the SDK reads as `pitch_cur`/`yaw_cur` (`rm_ctrl.py:4276-4277`); then `u8` flags, only ever 0 or 2 observed and toggling at push rate, so **not** a mode latch — the old `(return_center<<2)\|option_mode` reading is unconfirmed |
 | 13 | tof | `0x0002000986e4c05a` | 21 | 4 × (`u8` cmd_id, `u8` direct, `u8` flag, **big-endian** `u16` distance mm) — the only big-endian field in the protocol; active sensor = cmd_id 20, direct 65, flag 0xFF; negative reading → flag 0x0, distance 65534; trailing 21st byte never written |
 | 14 | sa_status | `0x000200094a2c6d55` | 2 | bit-packed: byte 0 static, up_hill, down_hill, on_slope, is_pick_up, slip, impact_x, impact_y; byte 1 impact_z, roll_over, hill_static |
 | 15 | pinboard | `0x00020009eebb9ffc` | 36 | 6 × (`u8` io0, `u8` io1, `u16` ad0, `u16` ad1) — adapter ports; ad words signed on one side, unsigned on the other |
@@ -1668,6 +1769,19 @@ not captured; the vbus subjects above are the supported path.
 
 ## 9. Response and error conventions
 
+* **Acks ride the reliable channel only — VERIFIED on 10607.** In `captures/app_all.pcap`
+  the app sends 3281 type-4 packets and 110 type-5 packets, and the robot answers with 40
+  type-3 packets. Every acked pair is inside a **type-3** packet; every **type-1** packet
+  carries only unsolicited pushes (`48/08`, `02/e4`, `3f/a5`, `07/09`, `07/80`, `3f/0e`,
+  `3f/03`, `3f/12`, `3f/50`). So a request put in a type-4 packet is never answered —
+  the request must ride **type 5** and the reply comes back on **type 3** with the same
+  `prev_seq`/`cur_seq`/`ctr` counters. Confirmed against our own sessions: the two
+  captures that sent type-5 packets got type-3 replies (`t_burst.pcap` 21→19,
+  `axis_map2.pcap` 35→33); the four that sent none got none.
+* **The ack's `cmd_type` is the request's with bit 7 set** — `0x40 → 0xc0`,
+  `0x00 → 0x80`. So `48/03 ADD_MSG` is answered as `80@48/03`, `00/01 GET_DEVICE_VERSION`
+  as `c0@00/01`, `3f/09 GAME_STATE_SYNC` as `c0@3f/09`. Matching an ack to a request by
+  `(cmd_set, cmd_id)` alone collides with the push of the same id; require the `0x80` bit.
 * Every response payload starts with `u8 retcode`, `0` = ok. Exceptions found: one
   version getter doubles the retcode slot, one sensor read is one byte short (known
   server bug) — parse per opcode, defensively, never by a shared "response header".
