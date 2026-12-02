@@ -514,7 +514,10 @@ left below is calibration, channel coverage and ports, not getting a door open.
       nothing also pushed no `48/08` and acked nothing at all — so the bisect that concluded "no
       connect replay is needed" is **void** (§1.10). Two hypotheses, one cheap order: first prove
       the link is healthy (ping, then drive with the official app while our client only listens),
-      then send our own stick frame in the same window with **no replay at all**. If ours moves it,
+      then send our own stick frame in the same window with **no replay at all**. On a new
+      interface, `tools/find_robot.py --iface <if> [udp]` names the address: it matches the robot's
+      MAC in the ARP cache, or asks 10607 directly with a manage request across the /24. It never
+      touches the interface config, which matters while the laptop's default route has to stay put. If ours moves it,
       the enable is session state the app sets robot-globally and the replay question is moot; if
       ours does not, bisect starting from **`3f/77`** — the one unnamed request the app sends that
       the robot actually acks (§1.10) — with `tools/enable_probe.py --probe` and
