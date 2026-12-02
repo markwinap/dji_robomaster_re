@@ -1180,7 +1180,7 @@ The 11-byte body is 4× `i16` LE at 0.1° plus a `u8`, in the order the deployed
 ground pitch −1.0°.
 
 VERIFIED causally, from **our own** driving in `calib.pcap`: a `ch4` deflection moved `pitch_cur`
-from −13.7° to +36.6° in about 0.3 s and held it there, while `pitch_ground` tracked it (35.5° vs
+from −19.7° to +36.6° in about 0.3 s and held it there, while `pitch_ground` tracked it (35.4° vs
 36.6°, chassis level) and `yaw_ground` stayed at 67.5°. In the app captures `yaw_ground` follows the
 chassis (44.0° → 71.2° while `ch6` is held) and `yaw_cur` spikes ±19.7° then returns to ~0 — which
 is exactly how the S1 turns: the gimbal twists, the chassis follows, the gimbal re-centres. The
