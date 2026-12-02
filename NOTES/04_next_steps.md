@@ -599,15 +599,20 @@ left below is calibration, channel coverage and ports, not getting a door open.
       a curiosity: it decides whether opening the official app mid-session can fight a gateway
       drive command. Probe: drive with the gateway, open the app's joystick, watch `40/48`
       translation spread and which client's axis wins, then swap.
-* [ ] **Drive the robot from the 3DS over 10607.** The C port (`robomaster_3ds`: `src/swv2.{h,c}`,
-      `src/swlink.{h,c}`) builds and its host tests pass against the same golden vectors as the
-      TypeScript codec, and it now sends the whole verified recipe itself — manage, `3f/09`, the five
-      `48/*` subscriptions, sticks — from `swlink_tick()` the moment its session comes up. What has
-      **never** been run against hardware is the 3DSX itself: the handheld's WiFi client, its UDP
-      stack under the 50 Hz stick stream, and whether the robot accepts a session from that MAC at
-      all. Start in its `L` slow mode, on the AP preset. Pending sub-tests, in order: (a) session up
-      and `arm 1` on the HUD, (b) `gimbal_pos` arriving at ~10 Hz, (c) a yaw command moving the
-      chassis, (d) the `STA` preset (`STA_IP`, robot joined to your LAN) on a cold boot.
+* [x] **Drive the robot from the 3DS over 10607.** **Done 2026-12-01: operator drove it on the `STA`
+      preset** (robot joined to the LAN, `192.168.1.172`). The C port (`robomaster_3ds`:
+      `src/swv2.{h,c}`, `src/swlink.{h,c}`) builds, its host tests pass against the same golden
+      vectors as the TypeScript codec, and it sends the whole verified recipe itself — manage,
+      `3f/09`, the five `48/*` subscriptions, sticks — from `swlink_tick()` the moment its session
+      comes up. Sub-test results: (c) and (d) came out, so the handheld's WiFi client and UDP stack
+      hold the 50 Hz stick stream and the robot accepts a session from that MAC; (a) is implied,
+      because nothing moves before `3f/09` lands; (b) has not been reported off the HUD. Still open
+      on this path: firing from the handheld (bit 85 is verified from the reference client, never
+      from the 3DS), and the aim-pad feel — the pad's full-travel radius and deadzone are chosen, not
+      measured. Control work landed in the same pass: touch-screen turret aiming on a centre-neutral
+      pad like the Android app's, every non-stick control remappable and saved as plain text on the
+      SD card, and D-pad aim for handhelds with no C stick — without which the robot cannot be turned
+      at all, since the stick frame has no gimbal-yaw channel of its own (§1.9).
 
 * [x] **Actuation over STA, on a cold boot.** **VERIFIED 2026-12-01, operator watched it turn.** The
       robot restores STA mode by itself after a power cycle with no app and no cable (`192.168.1.172`,
@@ -640,7 +645,9 @@ left below is calibration, channel coverage and ports, not getting a door open.
       `duss_event_send() error: -1001` spam is benign background noise; it has only ever been read
       from failing runs. One capture during a drive we know is moving turns it into a filter we can
       ignore forever, and it is the only way to see *why* the 62-byte motion push is condition-gated
-      — the gate is currently inferred from its absence, never observed from the inside.
+      — the gate is currently inferred from its absence, never observed from the inside. The 3DS
+      sessions are now the best candidates: they are the only drives running with no pcap capture and
+      no adb beside them, so whatever hdvt logs there is what it logs for a clean, working client.
 * [ ] **Blackbox ports as a bridge-free telemetry source** — TCP 8916
       (`dji_blackbox`) streams records on connect with no auth.  Worth a parser:
       it would give telemetry with *zero* robot-side software, leaving the bridge
