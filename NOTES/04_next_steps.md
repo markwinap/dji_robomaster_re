@@ -520,15 +520,18 @@ left below is calibration, channel coverage and ports, not getting a door open.
       the bisect that concluded "no connect replay is needed" stays **void**, and the replay question
       is now a narrow one: which single request in the app's connect sequence arms a robot-global
       enable that survives the app's own connection. `14_raw_protocol_spec.md` SS1.9 has the frames.
-      The one thing still to pin down is whether a **cold boot** clears it, which the fresh-boot
-      result implies; if it does, bisect from **`3f/77`** -- the one unnamed request the app sends
-      that the robot actually acks -- with `tools/enable_probe.py --probe` and `tools/cmd_probe.py`,
-      power cycling between probes because the state does not reset otherwise. Two rules this
+      **RESOLVED 2026-12-01.** A cold boot does clear it, and the frame is not in the connect
+      sequence at all -- it is `40/3f/09` with a 236-byte parameter write, arriving ~30 s into the
+      app's session, and replayed verbatim it is sufficient on its own: manage, `3f/09`, `48/01`+
+      `48/03`+`48/04`, sticks, on four boots, with no app and no capture replay. The `3f/77` bisect
+      was never needed. Telemetry is a **separate** robot-global state from the enable, also cleared
+      by a reboot, which is why a client that sends only the enable drives a robot that reports
+      nothing. `14_raw_protocol_spec.md` SS1.9. Two rules this
       produced: one client at a time (a second concurrent session of ours got `rx 0 / tx 411` and
       no manage reply -- a `rx 0` capture means we never got the slot, it says nothing about the
       frame), and `tools/find_robot.py` now defaults to pinging `.1` of the interface's network,
       because macOS printed nothing from `arp -a` even while the same host answered 6 of 6 pings.
-* [ ] **Measure stick travel → speed.** The channel map and the mask gate are VERIFIED, the *gain*
+* [x] **Measure stick travel → speed.** The channel map and the mask gate are VERIFIED, the *gain*
       is not: both downstream ports claim full authority (±660 = 3.5 m/s / 600 deg/s, the `3f/21`
       maxima) as a documented convention, not a calibration. That gap is now **measurable** — the
       `48/08` push carries `ns_vel` (ground velocity x/y, m/s) and `ns_pos` (m) at 1 Hz on 10607
@@ -544,6 +547,16 @@ left below is calibration, channel coverage and ports, not getting a door open.
       drifting after a stop. Feed
       the result back as the `--swv2-stick-scale[-z]` defaults and record the numbers in
       `14_raw_protocol_spec.md` §1.9.
+      **DONE 2026-12-01, and the SDK numbers were not close.** Full ±660 travel = **0.65 m/s
+      forward, 0.15 m/s strafe, 273 deg/s chassis yaw, 21 deg/s gimbal pitch** -- the `3f/21` maxima
+      both ports were claiming are ~5x / 2.2x / 26x too big on this path. Strafe is not a scaled copy
+      of forward (4x weaker at full travel, nothing at all at 25%), and yaw is non-linear (25% travel
+      is already 132 deg/s), so a linear stick mapping under-commands mid-stick. Two method traps,
+      both now written into SS1.10/SS1.11: the 62-byte `ns_pos`/`ns_vel` push is **condition-gated**
+      and often absent, so translation was measured by tape and everything angular off the 10 Hz
+      `gimbal_pos` push; and `yaw_ground` wraps at ±180, so a raw difference under-reports a spin
+      by whole turns -- the first yaw rate taken here, 39.5 deg/s, was that artifact and is retracted.
+      Both ports now carry the measured values as defaults (`--swv2-stick-scale*`, `STICK_FULL_*`).
 * [ ] **Ping before you debug.** A dead-looking robot is usually a link, not a protocol: on
       2026-12-01 the *same* verified stick command was inert while the robot answered 0/4 pings and
       drove immediately once it answered 4/4 (mean 20–36 ms, ~7% loss even when healthy). The 99-
