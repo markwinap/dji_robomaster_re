@@ -968,6 +968,10 @@ def inventory(pcap: str) -> int:
 TELEMETRY_FLOATS = (26, 30, 34, 38, 42, 46, 50, 54, 58)
 TELEMETRY_PAYLOAD_LEN = 62
 MOTION_FLOOR = 0.05
+# Rotation floor for the gimbal_pos judge, in deg/s.  A still robot's ground-frame
+# angles wander by well under 1 deg/s, while a commanded spin at 25% travel is
+# ~130 deg/s (NOTES/14 §1.11), so this only has to clear noise.
+GIMBAL_RATE_FLOOR = 10.0
 # The 40/48 floats that actually separate idle from driving, measured on drive3.pcap
 # (idle spread < 0.002, driving swings to +-0.8): position 26/30 and velocity
 # 38/42/50/54.  The third component of each triple reads exactly 0.0.  These are an
@@ -984,6 +988,42 @@ VELOCITY_FIELDS = (38, 42, 50, 54)
 FIELD_LABELS = {26: "pos.x", 30: "pos.y", 34: "pos.z",
                 38: "vgnd.x", 42: "vgnd.y", 46: "vgnd.z",
                 50: "vbody.x", 54: "vbody.y", 58: "vbody.z"}
+
+# The other `40/48/08` push: same triple, 11-byte payload, ~10 Hz instead of 1 Hz
+# (NOTES/14 §1.10).  Layout is u8 sub_mode, u8 msg_id, 4 x i16 LE at 0.1 deg, u8
+# flags.  It is the **reliable** pose feedback: the 62 B motion push is
+# condition-gated and frequently absent (NOTES/14 §1.10), so a calibration run has
+# to read these angles or it reports zeros while the robot is visibly moving.
+GIMBAL_PAYLOAD_LEN = 11
+GIMBAL_FIELDS = ((2, "yaw_gnd"), (4, "pitch_cur"), (6, "yaw_cur"), (8, "pitch_gnd"))
+
+
+def parse_gimbal_pos(payload: bytes) -> dict:
+    """Decode an 11-byte gimbal_pos push into degrees."""
+    out = {"sub_mode": payload[0], "msg_id": payload[1], "flags": payload[10]}
+    for off, name in GIMBAL_FIELDS:
+        out[name] = struct.unpack_from("<h", payload, off)[0] / 10.0
+    return out
+
+
+def unwrap_deg(vals: list) -> list:
+    """Undo the ±180 deg wrap on a sequence of ground-frame angles, in degrees.
+
+    `yaw_ground` is an i16 at 0.1 deg that wraps, and a 4 s spin crosses the
+    boundary many times, so a raw first-to-last delta under-reports by whole
+    revolutions -- that is how a 129 deg/s spin once read as 39.5 deg/s here
+    (NOTES/14 §1.11 retraction).  Assumes consecutive samples are < 180 deg apart,
+    which 10 Hz sampling satisfies up to ~1800 deg/s.
+    """
+    out = list(vals)
+    for i in range(1, len(out)):
+        d = vals[i] - vals[i - 1]
+        while d > 180.0:
+            d -= 360.0
+        while d < -180.0:
+            d += 360.0
+        out[i] = out[i - 1] + d
+    return out
 
 
 def motion(pcap: str) -> int:
@@ -1764,6 +1804,15 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
     send: if ch0 forward makes the robot roll, the peak shows up on that phase and
     not on the neutral one between it and the next.
 
+    A second line reports the 10 Hz `gimbal_pos` angles -- unwrapped `yaw_ground`
+    and `pitch_ground`, with deg/s -- and flags `TURN` when either rate clears
+    GIMBAL_RATE_FLOOR.  Trust that line: the 62 B motion push that drives the
+    `DRIVE`/`still` verdict is condition-gated and often never arrives
+    (NOTES/14 §1.10), so a run can print `still` on every phase while the robot
+    spins at 130 deg/s.  Ground-frame angles wrap at ±180 deg, so they are
+    unwrapped here before differencing -- the raw delta under-reports a spin by
+    whole revolutions (NOTES/14 §1.11).
+
     Rate matters.  The app runs 00/01 at ~50 Hz while driving and drops to 11 Hz
     when idle, and hdvt holds a stick state that expires, so a slow send reads as
     "not driving".  The socket goes non-blocking so the robot's telemetry and video
@@ -1785,7 +1834,9 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
         print(f">>> {i}/{len(phases)}  {label:<16} {secs:g}s   "
               f"[{time.time()-t0:6.2f}s] {pay.hex()}")
         vals = [[] for _ in MOTION_FIELDS]
+        ang = []
         ntel = 0
+        ngim = 0
         end = time.time() + secs
         while time.time() < end:
             c.stick(chans, dst=dst, mask=mask, fire=fire)
@@ -1814,6 +1865,13 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
                         for k, off in enumerate(MOTION_FIELDS):
                             vals[k].append(
                                 struct.unpack_from("<f", fr["payload"], off)[0])
+                    elif (fr["cmd_type"], fr["cmd_set"], fr["cmd_id"]) == (
+                            CMD_TYPE_REQ_ACK, 0x48, 0x08) \
+                            and len(fr["payload"]) == GIMBAL_PAYLOAD_LEN:
+                        ngim += 1
+                        g = parse_gimbal_pos(fr["payload"])
+                        g["t"] = time.time()
+                        ang.append(g)
             nxt += 1.0 / hz
             delay = nxt - time.time()
             if delay < 0:
@@ -1832,12 +1890,32 @@ def drive(c: Client, phases: list, hz: float = 50.0, dst: int = 0x09,
         vel = max(spread[2:])
         best_pos = max(best_pos, pos)
         delta = [(v[-1] - v[0]) if len(v) > 1 else 0.0 for v in vals]
+        # Rotation read from the 10 Hz angles, unwrapped.  This is the fallback
+        # judge when the 62 B push is absent (NOTES/14 §1.10: it is condition-gated,
+        # and in several sessions it never arrives at all while the robot drives).
+        spin = 0.0
+        rates = {}
+        span = 0.0
+        seq = {}
+        if ngim >= 4:
+            span = ang[-1]["t"] - ang[0]["t"]
+            for key in ("yaw_gnd", "pitch_gnd"):
+                seq[key] = unwrap_deg([a[key] for a in ang])
+                rates[key] = (seq[key][-1] - seq[key][0]) / span if span > 0.5 else 0.0
+                spin = max(spin, abs(rates[key]))
         print(f"[{time.time()-t0:6.2f}s]   telemetry x{ntel:3d}  "
               + "  ".join(f"{FIELD_LABELS[off]} d{delta[i]:+6.2f} "
                           f"spread {spread[i]:5.2f}"
                           for i, off in enumerate(MOTION_FIELDS))
               + f"   {'DRIVE' if pos > MOTION_FLOOR else 'still'}"
               + (f"  (vel {vel:.2f})" if vel > MOTION_FLOOR else ""))
+        if ngim >= 4:
+            print(f"           gimbal x{ngim:3d} ({ngim/max(1e-9,span):4.1f} Hz)  "
+                  + "  ".join(
+                      f"{k} {seq[k][0]:+7.1f} -> {seq[k][-1]:+7.1f} deg "
+                      f"({rates[k]:+6.1f} deg/s)"
+                      for k in ("yaw_gnd", "pitch_gnd"))
+                  + ("   TURN" if spin > GIMBAL_RATE_FLOOR else ""))
         if 0 < ntel < 3:
             print("           note: fewer than 3 telemetry samples in this phase — the "
                   "push is 1 Hz, so hold phases >=4 s before trusting a number here")

@@ -894,8 +894,19 @@ In both AP captures the first bit-85 frame is followed under 100 ms later by the
 (0.25 s at 48 Hz) produced 3 shots, so the robot fires at roughly 6 Hz on a held button. Nothing
 else in either capture changes at that instant: no `3f/51` `RM/SHOOT_CMD`, no other new command.
 The stick payload's bit 85 is therefore the fire **command**, not a reading of it.
-`tools/sw_v2_client.py --stick-fire` sends it and waits for `3f/50` back; that live confirmation
-from our own session is still owed, but the direction of the signal is settled.
+
+**Bit 85 fires the launcher from our own session (VERIFIED live, 2026-12-01).** On a fresh boot armed
+only by our `3f/09`, `--stick "0=0:2" --stick-fire --stick-mask 2` sent 100 stick frames with byte 10
+= `0x30` (the idle `0x10` plus `0x20`, i.e. bit 85 in this note's LSB-first numbering) and the robot
+pushed `3f/50` `RM/SHOOT_EVENT` **18** times over the 2 s window, at ~9 Hz, and the operator saw balls
+leave the launcher. Reproduced on a second fresh boot with the same 18 pushes. `3f/50` payload is
+`0000803f0100`, identical to the app's. So the full actuator set -- chassis translation, chassis yaw,
+gimbal pitch and firing -- is now reachable from our frames alone, with no app, no adb and no patched
+`dji.json`.
+
+One new push came with it: `3f/10`, payload `a002040000` and `a004020000`, 18 each, in the same
+window -- unidentified, and it appeared in the first fire run but not the second, so it is probably
+shooter/ammo state rather than part of the fire handshake.
 
 **The mask gates actuation (VERIFIED live, six runs).** `tools/sw_v2_client.py --stick-demo` replayed
 the exact frame shape at 50 Hz and the robot **answered** — manage acked, `48/08` telemetry streamed,
@@ -1174,9 +1185,25 @@ enable is **not yet known**; the values 1030=1, 1032=1, 1033=1 are the obvious c
 **Caveats.** The blob is replayed verbatim from this robot's own app session, so it re-applies
 config the app already wrote rather than inventing values -- but it is a config write to hdvt and may
 be persisted, so treat "reboot undoes it" as unproven until tested. Necessity is established within
-the tested set (the small frames without `3f/09` do nothing); whether `3f/09` alone is *sufficient*
-is the next test, and each sufficiency test needs a fresh boot because the enable does not reset on
-its own.
+the tested set (the small frames without `3f/09` do nothing).
+
+**`3f/09` alone is sufficient (VERIFIED live, 2026-12-01, four boots).** On a cold boot with the app
+never opened and no capture replayed at all, `--manage --arm --subscribe --stick ...` -- manage, then
+this one `3f/09` write, then `48/01`/`48/03`/`48/04`, then sticks at 50 Hz -- moved the robot and
+streamed telemetry: all four frames acked (`3f/09` x1, `48/01` x1, `48/03` x2, `48/04` x1), 82
+`gimbal_pos` pushes at 10.3 Hz, and `yaw_ground` +0.5 deg -> -90.8 deg on the yaw phase
+(`r5_builtin_drive.pcap`). So the recipe is exactly three things: manage, `3f/09`, subscribe. Nothing
+else in the app's session is needed to drive the robot.
+
+**Both ports now carry the frame as a generated, digest-pinned table.** `tools/gen_arm_setup.py` reads
+it out of a capture of the app's session and emits `ARM_SETUP` for `robomaster_web`
+(`packages/core/src/arm_setup.ts`) and `ARM_SETUP` for `robomaster_3ds` (`src/arm_setup.h`), with
+`ARM_SETUP_SHA` = `69db32773c5c...` over the canonical text; each repo re-derives the digest from its
+own table in a test, so the two ports cannot drift apart silently. The web gateway sends it on connect
+by default (`--no-swv2-arm` to suppress), before the stick stream starts, on type 5 -- the only
+channel the robot acks. Payload sha256 prefix `57d6861d558c`, 236 bytes, byte-identical to the capture.
+DJI's own SDK table calls this command `RM/GAME_STATE_SYNC` (`duml_cmdset.py:875`), which fits a
+parameter-table write; which of the 13 keys carries the enable is still unknown.
 
 **The 62-byte motion push is condition-gated, the 11-byte `gimbal_pos` push is not (VERIFIED as a
 difference; the condition is an INFERENCE).** Once `48/01`+`48/03`+`48/04` are subscribed from our
@@ -1351,6 +1378,58 @@ bisect result is **void**: there were no motion samples to judge, and no ack for
 enable question is still open. The lesson for the harness: **check for `48/08` and at least
 one type-3 ack before believing any STILL/DRIVE verdict**, and treat zero telemetry as
 "no data", never as "no motion".
+
+---
+
+### 1.11 Measured stick response -- what full travel actually buys (VERIFIED live, 2026-12-01)
+
+Until now every scale figure in this tree was inherited from the SDK command maxima (`3f/21`:
+±3.5 m/s, ±600 deg/s; `04/0c` speed: 0-540 deg/s). Those describe the **wired SDK** path and were
+never checked against the stick frame. This section measures them: each channel held at fixed travel
+on a clear floor, read back from the robot's own `48/08` `gimbal_pos` push at ~10 Hz, translation by
+tape measure because the 62 B motion push is condition-gated (see 1.10).
+
+| channel | command | measured response | implied at ±660 |
+|---|---|---|---|
+| `ch1` forward | +165, 4 s | 0.5-0.7 m | ~0.15 m/s |
+| `ch1` forward | +660, 2 s | 1.2-1.6 m | **~0.65 m/s** |
+| `ch0` strafe left | +165, 4 s | "barely moved" | ~0 |
+| `ch0` strafe left | +330, 3 s | 0.05 m | ~0.017 m/s |
+| `ch0` strafe left | +660, 2 s | 0.30 m | **~0.15 m/s** |
+| `ch6` chassis yaw | +165, 2 s and 4 s | +129 and +132 deg/s | ~132 deg/s at 25% |
+| `ch6` chassis yaw | +660, 2 s | **~273 deg/s** | ~273 deg/s |
+| `ch4` gimbal pitch | +165, 4 s | -2.6 -> +35.7 deg | ~9.6 deg/s at 25% |
+| `ch4` gimbal pitch | -660, 3 s | +38.9 -> -21.7 deg | **~21 deg/s** |
+
+So the SDK maxima are wrong for this path by roughly **5x on translation, 2.2x on yaw and 26x on
+gimbal pitch**. Both ports carried `{xy: 3.5, z: 600, pitch: 540}` as their default stick scale; that
+is now corrected to the measured numbers.
+
+Three things the numbers say that matter for any controller built on this:
+
+- **`ch0` strafe is not a scaled-down version of `ch1` forward.** Identical commands give ~4x less
+  motion at full travel and *nothing* at 25% travel, so there is a wide deadband on that axis. The
+  app never sends `ch0` alone above 27 counts -- its 895 driving frames mix `ch0` with `ch1` (top
+  buckets `(100,-600)`, `(600,100)`, `(300,-100)`). INFERENCE: the S1's mecanum rollers make
+  strafing genuinely slow, and the app compensates by driving on both axes rather than strafing.
+- **Yaw is non-linear**: 25% travel gives 132 deg/s, 100% gives 273 deg/s -- 2.1x for a 4x command.
+  A linear stick-to-deg/s scale anchored at full travel therefore *under*-commands at mid-stick.
+  Translation by contrast is close to linear (0.15 -> 0.65 m/s for 4x travel).
+- **Gimbal pitch has hard stops inside the command range.** Holding `ch4=+660` at `pitch_ground`
+  +38.8 deg produced zero motion, so ~+39 deg is the upper mechanical stop; the lower stop was not
+  reached (-21.7 deg still moving). Do not treat a stalled gimbal as a lost actuation path.
+
+**Retraction -- an earlier yaw figure in this session was a wrap artifact.** The first pass reported
++39.5 deg/s at `ch6=+165`, from a raw first-to-last difference of `yaw_ground`. `yaw_ground` is an
+i16 at 0.1 deg that **wraps at ±180 deg**, and a 4 s spin crosses that boundary, so the raw delta
+under-reports by whole revolutions: +0.5 -> +152.3 is really +0.5 -> +512.3. Unwrapped, the same run
+is ~129 deg/s, matching two independent later runs (129, 132). Any code that integrates
+`yaw_ground` must unwrap first.
+
+Caveats on the numbers: measured with the robot's config as set by our own `3f/09` arm blob (1.9), on
+one floor surface, from a standing start, holds of 2-4 s; the robot's drive-mode setting (S/M/L) was
+never touched, so these are *this configuration's* maxima, not the machine's. The translation figures
+are operator eyeball estimates, so treat them as ±20%.
 
 ---
 
