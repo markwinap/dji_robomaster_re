@@ -1465,9 +1465,24 @@ robot restores it from its own config, and the address held across the reboot.
 
 The verified recipe ran unchanged over that path (`sta_cold_boot.pcap`): manage acked, `3f/09` acked
 with a 1-byte retcode, `48/01` + `48/03`×2 + `48/04` acked, then **64 `gimbal_pos` pushes at 10.7 Hz**
-and the type-2 video stream. Nothing about the transport cares which WiFi mode carried it. Actuation
-on that particular boot was **not** tested — that needs a clear floor, and it is the one open item of
-this section (**pending**, not negative).
+and the type-2 video stream. Nothing about the transport cares which WiFi mode carried it.
+
+**Actuation over STA is VERIFIED too, on that same cold boot** (`sta_cold_yaw.pcap`, operator watched
+the robot turn): one phase, `ch6=+165` (25% travel) for 1.2 s at 50 Hz, mask auto, fire clear. The
+10 Hz `gimbal_pos` series, wrap-corrected, reads **+164.1 deg total**, **+126.4 deg/s sustained**
+across the phase, **+146 deg/s** peak. That lands on the AP-mode number from §1.11 (129-132 deg/s at
+25%), so the stick response is the same on both WiFi modes and the measured scale needs no per-mode
+correction.
+
+**Post-command wander, worth knowing before anyone closes a loop open-loop** (VERIFIED as a
+behaviour, INFERENCE as a cause). The phase ended at +144.7 deg, but the estimate kept walking:
++158.2 deg within ~0.3 s of release, then +169.8 deg three seconds later at ~+3.9 deg/s with the
+sticks centred. So a released yaw command overshoots and then drifts another ~10-15 deg over the
+following seconds — roughly 10% of a 1.2 s quarter-ish turn. That is far above the ~1.25 deg/s
+stationary drift of §13 row 36, so it is not idle gyro noise; the likely reading is the chassis
+finishing its own deceleration, but it has not been observed from the inside. Practical consequence:
+open-loop yaw positioning has to lead the target by that overshoot, or brake with a short opposite
+phase rather than trusting the centred frame.
 
 **Correction: the frame `seq` field is not a boot-age indicator.** The working assumption had been
 that a fresh boot shows `02/e4` frame `seq` restarting near 0. It does not. Two runs, minutes apart,

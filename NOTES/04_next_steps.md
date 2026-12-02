@@ -609,14 +609,15 @@ left below is calibration, channel coverage and ports, not getting a door open.
       and `arm 1` on the HUD, (b) `gimbal_pos` arriving at ~10 Hz, (c) a yaw command moving the
       chassis, (d) the `STA` preset (`STA_IP`, robot joined to your LAN) on a cold boot.
 
-* [ ] **Actuation over STA, on a cold boot.** The session half is done and recorded
-      (`14_raw_protocol_spec.md` §1.12): the robot restores STA mode by itself after a power cycle with
-      no app and no cable, and manage + `3f/09` + the five `48/*` frames all get acked over the LAN,
-      with `gimbal_pos` at 10.7 Hz. What has **not** been done is watching it drive on that path — the
-      run was telemetry-only because the floor was not clear. One yaw phase at ~25% travel, eye on the
-      robot, closes it. Related correction from the same runs: the frame `seq` field is **not** a
-      boot-age indicator (the cold boot started at 3250, the warm run at 945), so boot evidence has to
-      be physical or the 40927 advertisement gap.
+* [x] **Actuation over STA, on a cold boot.** **VERIFIED 2026-12-01, operator watched it turn.** The
+      robot restores STA mode by itself after a power cycle with no app and no cable (`192.168.1.172`,
+      MAC `60:60:1f:cd:f8:d5`, SN advertised on 40927), and the whole recipe — manage, `3f/09`, the
+      five `48/*` — gets acked over the LAN. One `ch6=+165` phase of 1.2 s turned it **+164.1 deg** at
+      **+126 deg/s** sustained, matching the AP-mode figure, so the measured stick scale needs no
+      per-mode correction. Two things that came out of the same runs and are now in §1.12: the frame
+      `seq` field is **not** a boot-age indicator (cold boot started at 3250, warm run at 945), and a
+      released yaw command wanders another **10-15 deg** over the next seconds — open-loop yaw has to
+      lead that or brake against it.
 * [ ] **Bisect the 236-byte `3f/09` parameter write.** The enable is one frame, but it is a
       parameter table, and which record carries the enable is still unknown — DJI's own SDK names the
       command `RM/GAME_STATE_SYNC`, which fits a gameplay-mode switch more than an actuation gate, so
