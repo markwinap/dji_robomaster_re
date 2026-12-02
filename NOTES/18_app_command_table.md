@@ -103,17 +103,19 @@ Everything else in the capture is a type-2 media packet (video-free filter here)
 5. **The app's send rate follows the mask byte (VERIFIED, new).** Median gap between consecutive
    `01/04` frames, bucketed by the mask of the earlier frame:
 
-   | mask | `app_all.pcap` | `app_drive.pcap` |
-   |---|---|---|
-   | 0 (idle) | 12.1 Hz (n=662) | 12.1 Hz (n=322) |
-   | 1 | 48.4 Hz (n=494) | — |
-   | 2 | 48.3 Hz (n=254) | — |
+   | mask | `app_all.pcap` | `app_drive.pcap` | `app_drive_ap.pcap` | `app_drive2_ap.pcap` |
+   |---|---|---|---|---|
+   | 0 (idle) | 12.1 Hz (n=772) | 12.1 Hz (n=323) | 12.1 Hz (n=301) | 12.1 Hz (n=262) |
+   | 1 | 48.4 Hz (n=1024) | — | 48.6 Hz (n=101) | 48.5 Hz (n=52) |
+   | 2 | 48.2 Hz (n=526) | — | 48.6 Hz (n=206) | 48.3 Hz (n=100) |
 
-   The app never uses mask 3. Two captures agree on 12.1 Hz at rest with no capture gaps over 0.2 s,
-   so this is the app's rate, not tcpdump's. `robomaster_web`'s `STICK_HZ_ACTIVE = 50` /
-   `STICK_HZ_IDLE = 11` (`packages/core/src/swv2.ts:547`) were chosen as a convention and are now
-   confirmed within a couple of Hz — no change needed. The corollary for anyone reading a capture: a
-   low `01/04` count is an idle app, not a dead link.
+   The app never uses mask 3 — not in any of the four captures, including the two where it was
+   driving and turning at the same time, which is the case mask 3 would seem to describe. Four
+   captures agree on 12.1 Hz at rest with no capture gaps over 0.2 s, so this is the app's rate, not
+   tcpdump's. `robomaster_web`'s `STICK_HZ_ACTIVE = 50` / `STICK_HZ_IDLE = 11`
+   (`packages/core/src/swv2.ts:547`) were chosen as a convention and are now confirmed within a
+   couple of Hz — no change needed. The corollary for anyone reading a capture: a low `01/04` count
+   is an idle app, not a dead link.
 
 ## 4. The negative control (`app_drive.pcap`)
 
@@ -129,6 +131,25 @@ Everything else in the capture is a type-2 media packet (video-free filter here)
 So the push traffic is background and does not depend on the session doing anything, and the two
 signals that track the operator's hands (bit 85, `SHOOT_EVENT`) are both zero when the operator is
 idle. That is what makes the bit-85 correlation worth anything.
+
+**The AP-mode captures reproduce the structure and add one negative result (VERIFIED).** Counting
+`3f/77` frames per session, requests (`cmd_type 40`) and acks (`c0`) together, and using the 62-byte
+`48/08` position spread as the independent check on whether the robot actually moved:
+
+| capture | `3f/77` frames | position spread (x, y) |
+|---|---|---|
+| `app_all.pcap` | 14 = 7 req + 7 ack | 2.31 m, 0.83 m |
+| `app_drive2_ap.pcap` | 12 = 6 req + 6 ack | 0.13 m, 0.04 m |
+| `app_drive_ap.pcap` | **0** | 0.13 m, 0.17 m |
+| `app_drive.pcap` | 0 | 0.000 m, 0.000 m |
+
+An app session that moved the robot 0.17 m sent none at all, so `3f/77` is not an actuation
+prerequisite — whatever it writes was either already set or does not gate the drivetrain. The last
+row is the negative control agreeing with itself: an idle app leaves a position spread under a
+millimetre across 28 pushes, so the spread really is a motion signal and not drift. `3f/77` stays on
+the enabler candidate list for a post-reboot session, which is the one state where "already set"
+stops being true. The decode of what it writes, and the request/ack channel it rides, are in
+`14_raw_protocol_spec.md` §1.10.
 
 ## 5. Unnamed ids, and how to close them
 
