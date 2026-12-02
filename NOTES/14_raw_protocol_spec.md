@@ -1175,12 +1175,25 @@ the subscription (`48/03`), the later burst carries the enable. That also explai
 sequence at all. It arrives at t=29.7 s into the app session, well after connect, in a burst that
 also contains `3f/59`=02, `3f/0a`=0100 and `3f/57`, none of which is sufficient on its own.
 
-**What the blob is.** `3f/09` payload: `0d000000` = 13 entries, then 12-byte `key u32 / value u32`
-records -- keys 1001..1010 and 1030..1033 with values 0, 1, 180000, 1200, 100, 10, 0, 3000, 1500, 1,
-0, 1, 1 -- followed by 5 16-byte range records (id, default, min, max, flag), e.g. `4d04 3075 0000
-0100` = id 1101 default 30000, `4e04 1027` = 1262 default 10000. It is a parameter-table write to
-hdvt (`0x09`), the same shape as the `3f/21` parameter reads. Which of the 13 keys carries the
-enable is **not yet known**; the values 1030=1, 1032=1, 1033=1 are the obvious candidates.
+**What the blob is.** Decoded (VERIFIED as a byte-level parse of the payload, 2026-12-01; the field
+*names* are inference). 236 bytes = **three back-to-back parameter lists**, each a `u32` count then
+fixed-size `u32` records -- 4+13*8 + 4+5*8 + 4+5*16 = 236, exact:
+
+| list | records | contents |
+|---|---|---|
+| L1 | 13 x `(id, value)` | 1001=0, 1002=1, 1003=180000, 1004=1200, 1005=100, **1006 absent**, 1007=10, 1008=0, 1009=3000, 1010=1500, 1030=1, 1031=0, 1032=1, 1033=1 |
+| L2 | 5 x `(id, value)` | 1501=1500, 1502=2500, 1503=3000, 1504=3000, 1600=60000000 |
+| L3 | 5 x `(id, value, flag, ref)` | 1101=(30000,1,1502), 1102=(10000,1,1501), 1103=(30000,1,1503), 1104=(10000,1,1504), 1200=(0,1,1600) |
+
+L3's fourth field is a *reference into L2*: 1101->1502, 1102->1501, 1103->1503, 1104->1504,
+1200->1600, so L3 reads as a limit table that binds a cap (30000 / 10000 / 0) to one of the L2
+values -- which is why dropping a record from the middle of the blob is not a safe experiment: the
+lists are count-prefixed and cross-referenced, so a bisect has to keep each list self-consistent.
+It is a parameter-table write to hdvt (`0x09`), the same shape as the `3f/21` parameter reads.
+Which record carries the enable is **not yet known**; the three 1-valued L1 keys (1030, 1032, 1033)
+are the obvious candidates, and 1002=1 is a fourth. An earlier draft of this note described L1 as
+12-byte records and missed L2 entirely -- corrected here after re-parsing, and the ids are 1001..1005
++ 1007..1010, not a contiguous 1001..1010.
 
 **Caveats.** The blob is replayed verbatim from this robot's own app session, so it re-applies
 config the app already wrote rather than inventing values -- but it is a config write to hdvt and may
@@ -1197,11 +1210,19 @@ else in the app's session is needed to drive the robot.
 
 **Both ports now carry the frame as a generated, digest-pinned table.** `tools/gen_arm_setup.py` reads
 it out of a capture of the app's session and emits `ARM_SETUP` for `robomaster_web`
-(`packages/core/src/arm_setup.ts`) and `ARM_SETUP` for `robomaster_3ds` (`src/arm_setup.h`), with
+(`packages/core/src/arm_setup.ts`) and `ARM_SETUP` for `robomaster_3ds` (`src/duml/arm_setup.h`), with
 `ARM_SETUP_SHA` = `69db32773c5c...` over the canonical text; each repo re-derives the digest from its
 own table in a test, so the two ports cannot drift apart silently. The web gateway sends it on connect
 by default (`--no-swv2-arm` to suppress), before the stick stream starts, on type 5 -- the only
 channel the robot acks. Payload sha256 prefix `57d6861d558c`, 236 bytes, byte-identical to the capture.
+The 3DS port sends it from `swlink_tick()` the moment its session comes up (`swlink_arm_actuation()`),
+then the subscription, and re-arms after any re-manage, because a re-manage may follow a robot reboot.
+**Both ports now also send the subscription by default** -- the web gateway replays only the five
+`48/*` frames out of `CONNECT_SETUP` (`subscribeTelemetry()`, `--no-swv2-subscribe` to suppress), and
+the 3DS the same five (`swlink_subscribe()`). Neither had been sending them: the web link was reading
+`48/08` only because some earlier client on that boot had subscribed, which is a dependency on the
+boot, not on the link. The gateway test now pins the default session as exactly `3f/09` then the five
+`48` frames, nothing else, all on type 5, all before the first stick frame.
 DJI's own SDK table calls this command `RM/GAME_STATE_SYNC` (`duml_cmdset.py:875`), which fits a
 parameter-table write; which of the 13 keys carries the enable is still unknown.
 
