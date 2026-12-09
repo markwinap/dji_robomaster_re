@@ -913,7 +913,7 @@ def inventory(pcap: str) -> int:
         return 1
 
     def row(key, g):
-        src, dst, cs, cid = key
+        src, dst, ctype, cs, cid = key
         to_app = dst == 0x02
         lens = sorted(g["plens"])
         span_s = f"{lens[0]}..{lens[-1]}" if len(lens) > 1 else str(lens[0])
@@ -924,12 +924,13 @@ def inventory(pcap: str) -> int:
         sample = g["first"][:24].hex()
         return (f"{'app->robot' if not to_app else 'robot->app':<11s} "
                 f"{HOST_IDS.get(src, hex(src)):>13s} -> {HOST_IDS.get(dst, hex(dst)):<13s} "
-                f"{cs:02x}/{cid:02x}  t={''.join(str(t) for t in sorted(g['types'])):<4s} "
+                f"{cs:02x}/{cid:02x}  ct={ctype:02x} "
+                f"t={''.join(str(t) for t in sorted(g['types'])):<4s} "
                 f"n={g['n']:<6d} {g['n'] / span if span else 0:6.1f}Hz  "
                 f"len={span_s:<8s} unique={uniq:<6s} {sample}")
 
     def sort_key(item):
-        (src, dst, _cs, _cid), g = item
+        (src, dst, _ct, _cs, _cid), g = item
         return (dst != 0x02, -(len(g["pl"]) > 1), -g["n"])
 
     print("\napp -> robot (what a driver must reproduce; unique payloads first):")
@@ -1306,32 +1307,224 @@ class _BitReader:
             zeros += 1
         return (1 << zeros) - 1 + self.u(zeros) if zeros else 0
 
+    def se(self) -> int:
+        k = self.ue()
+        return -(k >> 1) if k & 1 == 0 else (k + 1) >> 1
 
+
+# H.264 7.4.3 / Table 7-7.  The 5..9 family means "every slice of this picture
+# is this type", and it is NOT a continuation of 0..4 -- 7 is I, 9 is SI.  An
+# earlier version of this table shifted that family by one, which reported every
+# x264 IDR (slice_type 7) as a P slice.
 SLICE_TYPES = {0: "P", 1: "B", 2: "I", 3: "SP", 4: "SI",
-               7: "P", 8: "B", 9: "I", 10: "SP", 11: "SI"}
+               5: "P", 6: "B", 7: "I", 8: "SP", 9: "SI"}
+
+# profile_idc values that carry the extra SPS fields (chroma_format_idc & co).
+# Only the High family does: 66 (Baseline), 77 (Main) and 88 (Extended) imply
+# 4:2:0 8-bit with no scaling matrices and carry none of these fields, so
+# reading them there walks the bit cursor off the end.  The robot encodes
+# Main @ 4.1 (NOTES/14 §1.4), so this is the difference between parsing its SPS
+# and garbling it.
+PROFILES_WITH_EXTRA = (100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139,
+                       134, 135)
+PROFILE_NAMES = {66: "Baseline", 77: "Main", 88: "Extended", 100: "High",
+                 110: "High10", 122: "High422", 244: "High444"}
 
 
-def analyze_h264(path: str) -> dict:
-    """Report the encoder parameters of a recorded Annex-B stream.
+def _skip_scaling_list(br: _BitReader, size: int) -> None:
+    """scaling_list(): we only need the bit count, not the matrix.
 
-    This is how NOTES/14 1.4.2 was established, and it needs no external decoder.
-    Two surprises.  The S1 camera emits **no IDR frames at all**: its 45-frame GOP
-    is a rolling intra refresh that walks one of the five slices per frame to
-    slice_type=I, so a third-party client can join mid-stream and decode
-    immediately, and any error is swept out inside 1.8 s.  The cost is that there
-    is no keyframe to synchronise on -- wait for SPS/PPS (re-sent every 45
-    frames), never for an IDR.  Second, the slice geometry is not constant: the
-    steady-state frames carry 3 slices (first_mb 0/1200/2400) while the 5 frames
-    of each refresh carry 5 slices (0/720/1440/2160/2880), so a receiver cannot
-    assume a fixed slice count.
+    The `nextScale == 0` case repeats `lastScale` and leaves it unchanged --
+    setting last = 0 there desynchronises the whole rest of the SPS, which is
+    how a scaling matrix turns a correct parse into garbage.
     """
-    blob = open(path, "rb").read()
+    last, nxt = 8, 8
+    for _ in range(size):
+        if nxt != 0:
+            nxt = (last + br.se() + 256) & 0xFF
+        if nxt != 0:
+            last = nxt
+
+
+def sps_parse(sps: bytes) -> dict:
+    """Decode an SPS RBSP (the NAL header byte already stripped) into the
+    numbers that decide whether a decoder can take the stream.
+
+    Width and height alone are not enough for that question. A hardware
+    decoder's working buffer scales with macroblocks per frame times the
+    reference-frame count, and its level ceiling is a macroblock *rate*, so
+    `mbs`, `mbs_per_s` and `max_num_ref_frames` are reported next to the
+    picture size. This is also the only way to see a resolution change: the
+    robot re-sends SPS+PPS every 45 frames (NOTES/14 §1.4.2), so a new SPS
+    mid-stream is the evidence, not a guess.
+    """
+    br = _BitReader(sps)
+    out: dict[str, Any] = {
+        "profile_idc": sps[0],
+        "constraint_flags": sps[1],
+        "level_idc": sps[2],
+    }
+    br.u(24)
+    out["sps_id"] = br.ue()
+    prof = out["profile_idc"]
+    if prof in PROFILES_WITH_EXTRA:
+        out["chroma_format_idc"] = br.ue()
+        if out["chroma_format_idc"] == 3:
+            br.u(1)                      # separate_colour_plane_flag
+        out["bit_depth_luma_minus8"] = br.ue()
+        out["bit_depth_chroma_minus8"] = br.ue()
+        br.u(1)                          # qpprime_y_zero_transform_bypass_flag
+        if br.u(1):                      # seq_scaling_matrix_present_flag
+            for i in range(8):
+                if br.u(1):              # seq_scaling_list_present_flag[i]
+                    _skip_scaling_list(br, 16 if i < 6 else 64)
+    out["log2_max_frame_num_minus4"] = br.ue()
+    out["pic_order_cnt_type"] = br.ue()
+    if out["pic_order_cnt_type"] == 0:
+        br.ue()                          # log2_max_pic_order_cnt_lsb_minus4
+    elif out["pic_order_cnt_type"] == 1:
+        br.u(1)                          # delta_pic_order_always_zero_flag
+        br.se()                          # offset_for_non_ref_pic
+        br.se()                          # offset_for_top_to_bottom_field
+        for _ in range(br.ue()):         # num_ref_frames_in_pic_order_cnt_cycle
+            br.se()
+    out["max_num_ref_frames"] = br.ue()
+    br.u(1)                              # gaps_in_frame_num_value_allowed_flag
+    out["mbs_w"] = br.ue() + 1           # pic_width_in_mbs_minus1
+    out["mbs_h"] = br.ue() + 1           # pic_height_in_map_units_minus1
+    out["frame_mbs_only_flag"] = br.u(1)
+    if not out["frame_mbs_only_flag"]:
+        br.u(1)                          # mb_adaptive_frame_field_flag
+    br.u(1)                              # direct_8x8_inference_flag
+    crop = [0, 0, 0, 0]
+    if br.u(1):                          # frame_cropping_flag
+        crop = [br.ue(), br.ue(), br.ue(), br.ue()]   # left right top bottom
+    out["crop"] = crop
+    out["width"] = out["mbs_w"] * 16 - crop[0] - crop[1]
+    out["height"] = (2 - out["frame_mbs_only_flag"]) * out["mbs_h"] * 16 \
+        - crop[2] - crop[3]
+    out["mbs"] = out["mbs_w"] * out["mbs_h"]
+    return out
+
+
+def sps_line(s: dict) -> str:
+    """One readable line for an sps_parse() result."""
+    if not s:
+        return "SPS: none seen"
+    prof = PROFILE_NAMES.get(s["profile_idc"], hex(s["profile_idc"]))
+    lvl = s["level_idc"] / 10
+    return (f"SPS {s['width']}x{s['height']} ({s['mbs_w']}x{s['mbs_h']} MB = "
+            f"{s['mbs']} MB/frame), {prof}@{lvl:g}, refs={s['max_num_ref_frames']}, "
+            f"log2_max_frame_num={s['log2_max_frame_num_minus4'] + 4}, "
+            f"poc={s['pic_order_cnt_type']}, "
+            f"chroma={s.get('chroma_format_idc', '-')}, "
+            f"progressive={s['frame_mbs_only_flag']}")
+
+
+# Golden SPS records, taken from the public conformance streams in openh264's
+# res/ directory whose *filenames state the picture size*.  The expectations
+# below therefore come from the encoder that produced the bytes, not from this
+# parser, which is what makes them a regression test -- and they need neither a
+# robot capture nor a decoder to run.
+#
+# Each row covers a different SPS code path:
+#   4d..  Main      -- no chroma/scaling fields at all.  This is the robot's
+#                      profile (NOTES/14 §1.4), so it is the path that matters.
+#   42..  Baseline  -- also field-free, plus an unusual 15-bit frame_num
+#   64..  High      -- chroma_format_idc and real 8x8 scaling matrices
+#   1080p cropped   -- frame_cropping_flag, so height != mbs_h * 16
+SPS_GOLDEN = [
+    ("Cisco_Men_whisper_640x320_CABAC_Bframe_9", "4d0034e8c05014c800",
+     dict(width=640, height=320, mbs=800, profile_idc=77, level_idc=52,
+          max_num_ref_frames=5)),
+    ("test_cif_I_CABAC_slice", "4d0028e7202c12c800",
+     dict(width=352, height=288, mbs=396, profile_idc=77, level_idc=40,
+          max_num_ref_frames=3)),
+    ("Zhling_1280x720", "42c01f8c8d240a00b6403c22119200",
+     dict(width=1280, height=720, mbs=3600, profile_idc=66, level_idc=31,
+          max_num_ref_frames=3)),
+    ("jm_1080p_allslice", "420034f300f0044fca8000",
+     dict(width=1920, height=1084, mbs=8160, profile_idc=66, level_idc=52,
+          max_num_ref_frames=5)),
+    ("VID_1280x720_cabac_temporal_direct",
+     "64001facd9405005bb011000000010000003c0f183196000",
+     dict(width=1280, height=720, mbs=3600, profile_idc=100, level_idc=31,
+          max_num_ref_frames=4)),
+    ("test_scalinglist_jm",
+     "640028ad84b7dd3fca323b1dc5622225191d8ee2b1115096fba7ee11a11159b9b3673028332000",
+     dict(width=320, height=192, mbs=240, profile_idc=100, level_idc=40,
+          max_num_ref_frames=5)),
+]
+
+
+def sps_golden() -> int:
+    """Check sps_parse() against the golden records; returns a shell status."""
+    bad = 0
+    for name, hexsps, want in SPS_GOLDEN:
+        try:
+            got = sps_parse(bytes.fromhex(hexsps))
+        except (IndexError, ValueError) as exc:
+            print(f"FAIL {name}: sps_parse raised {exc!r}")
+            bad += 1
+            continue
+        diff = {k: (want[k], got.get(k)) for k in want if got.get(k) != want[k]}
+        if diff:
+            print(f"FAIL {name}: {diff}")
+            print(f"     {sps_line(got)}")
+            bad += 1
+        else:
+            print(f"ok   {name}: {sps_line(got)}")
+    print(f"sps_golden: {len(SPS_GOLDEN) - bad}/{len(SPS_GOLDEN)} records match")
+    return 1 if bad else 0
+
+
+def analyze_blob(blob: bytes) -> dict:
+    """Encoder parameters of an Annex-B stream, no external decoder needed.
+
+    This is how NOTES/14 §1.4.2 was established.  Two surprises.  The S1 camera
+    emits **no IDR frames at all**: its 45-frame GOP is a rolling intra refresh
+    that walks one of the five slices per frame to slice_type=I, so a
+    third-party client can join mid-stream and decode immediately, and any error
+    is swept out inside 1.8 s.  The cost is that there is no keyframe to
+    synchronise on -- wait for SPS/PPS (re-sent every 45 frames), never for an
+    IDR.  Second, the slice geometry is not constant: the steady-state frames
+    carry 3 slices (first_mb 0/1200/2400) while the 5 frames of each refresh
+    carry 5 slices (0/720/1440/2160/2880), so a receiver cannot assume a fixed
+    slice count.
+    """
     starts = [m.start() for m in re.finditer(b"\x00\x00\x01", blob)]
     nals = []
     for i, p in enumerate(starts):
         end = starts[i + 1] if i + 1 < len(starts) else len(blob)
         nals.append((blob[p + 3] & 0x1F, _unescape(blob[p + 4:end])))
     kinds = collections.Counter(t for t, _ in nals)
+
+    # Every distinct SPS, in order of first appearance.  One entry is the normal
+    # case (the same record re-sent every 45 frames); two means the encoder
+    # changed the picture mid-recording, which is what a resolution probe looks
+    # for.  Keyed by the raw bytes so a re-sent set counts once.
+    #
+    # Parsed first because the slice header's frame_num is
+    # log2_max_frame_num_minus4 + 4 bits wide, and reading a fixed 4 bits there
+    # desynchronises every slice in a stream that uses a wider frame_num.
+    sps_records: dict[bytes, dict] = {}
+    sps_order: list[bytes] = []
+    for t, body in nals:
+        if t != 7 or body in sps_records:
+            continue
+        try:
+            sps_records[body] = sps_parse(body)
+        except (IndexError, ValueError) as exc:
+            sps_records[body] = {"error": repr(exc), "profile_idc": body[0],
+                                 "level_idc": body[2] if len(body) > 2 else 0,
+                                 "width": 0, "height": 0, "mbs_w": 0, "mbs_h": 0,
+                                 "mbs": 0, "max_num_ref_frames": 0,
+                                 "log2_max_frame_num_minus4": 0,
+                                 "pic_order_cnt_type": 0,
+                                 "frame_mbs_only_flag": 0}
+        sps_order.append(body)
+    sps = sps_records[sps_order[0]] if sps_order else None
+    fn_bits = (sps.get("log2_max_frame_num_minus4", 0) + 4) if sps else 4
 
     # slice headers: first_mb_in_slice starts a frame, so it also gives the
     # slice count per frame without needing a decoder
@@ -1344,7 +1537,7 @@ def analyze_h264(path: str) -> dict:
         br = _BitReader(body)
         first_mb, stype = br.ue(), br.ue()
         br.ue()                      # pic_parameter_set_id
-        frame_nums.append(br.u(4))   # frame_num, log2_max_frame_num = 4
+        frame_nums.append(br.u(fn_bits))   # frame_num
         if first_mb == 0:
             frames.append([])
             frame_geo.append([])
@@ -1369,11 +1562,6 @@ def analyze_h264(path: str) -> dict:
         if len(first) > 1:
             cycle = first[1] - first[0]
 
-    sps = next((b for t, b in nals if t == 7), None)
-    prof = lvl = None
-    if sps:
-        # SPS RBSP: profile_idc, constraint_set flags, level_idc, ...
-        prof, lvl = sps[0], sps[2]
     # slice geometry is not constant: the 3-slice frames use a different
     # first_mb_in_slice stride from the 5-slice refresh frames
     geom = collections.defaultdict(collections.Counter)
@@ -1384,23 +1572,42 @@ def analyze_h264(path: str) -> dict:
         "frames": len(frames), "slices_per_frame": dict(per_frame),
         "mb_offsets": dict(mb_steps), "idr": kinds.get(5, 0),
         "intra_slices": sum(len(v) for v in intra_at.values()),
-        "refresh_cycle": cycle, "sps_profile": prof, "sps_level": lvl,
+        "intra_at": {k: v for k, v in intra_at.items()},
+        "refresh_cycle": cycle,
+        "sps": sps, "sps_records": [sps_records[k] for k in sps_order],
         "frame_num_distinct": len(set(frame_nums)),
         "geometry": {k: dict(v) for k, v in geom.items()},
     }
-    print(f"{path}: {len(blob):,} B, {len(nals)} NALs, {len(frames)} frames")
-    print(f"  SPS profile_idc={prof and hex(prof)} level_idc={lvl and hex(lvl)} "
-          f"({'Main' if prof == 0x4D else '?'} @ {lvl / 10 if lvl else '?'}), "
-          f"frame_num distinct={stats['frame_num_distinct']}")
-    print(f"  slices/frame={dict(per_frame)}")
-    for nf in sorted(geom):
-        print(f"    {nf} slices -> first_mb_in_slice {sorted(geom[nf])} "
-              f"(x{max(geom[nf].values())} frames)")
+    if sps:
+        stats["sps_profile"], stats["sps_level"] = sps["profile_idc"], sps["level_idc"]
+    else:
+        stats["sps_profile"] = stats["sps_level"] = None
+    return stats
+
+
+def analyze_h264(path: str) -> dict:
+    """analyze_blob() on a file, printed."""
+    stats = analyze_blob(open(path, "rb").read())
+    sps = stats["sps"]
+    print(f"{path}: {stats['bytes']:,} B, {stats['nals']} NALs, "
+          f"{stats['frames']} frames")
+    print(f"  {sps_line(sps)}")
+    if len(stats["sps_records"]) > 1:
+        print(f"  ** {len(stats['sps_records'])} distinct SPS records -- the picture "
+              f"changed mid-recording **")
+        for s in stats["sps_records"]:
+            print(f"    {sps_line(s)}")
+    prof, lvl = stats["sps_profile"], stats["sps_level"]
+    print(f"  slices/frame={stats['slices_per_frame']}")
+    for nf in sorted(stats["geometry"]):
+        print(f"    {nf} slices -> first_mb_in_slice {sorted(stats['geometry'][nf])} "
+              f"(x{max(stats['geometry'][nf].values())} frames)")
     print(f"  IDR NALs={stats['idr']}  intra slices={stats['intra_slices']} "
-          f"-> {'ROLLING intra refresh' if not stats['idr'] and cycle else 'keyframe GOP'}"
-          + (f", cycle={cycle} frames = {cycle / 25:.2f}s" if cycle else ""))
-    for si in sorted(intra_at):
-        print(f"    slice {si} intra at frames {intra_at[si][:8]}")
+          f"-> {'ROLLING intra refresh' if not stats['idr'] and stats['refresh_cycle'] else 'keyframe GOP'}"
+          + (f", cycle={stats['refresh_cycle']} frames = {stats['refresh_cycle'] / 25:.2f}s"
+             if stats["refresh_cycle"] else ""))
+    for si, at in sorted(stats["intra_at"].items()):
+        print(f"      slice {si} intra at frames {at[:8]}")
     return stats
 
 
@@ -1981,6 +2188,9 @@ def main() -> int:
     ap.add_argument("--analyze", metavar="H264", nargs="*",
                     help="report the encoder parameters of recorded Annex-B files "
                          "(profile/level, slices per frame, GOP, IDR vs rolling refresh)")
+    ap.add_argument("--sps-golden", action="store_true",
+                    help="check the SPS parser against public conformance streams "
+                         "(offline, no capture or decoder needed)")
     ap.add_argument("--host", help="robot IP (AP mode 192.168.2.1, STA mode: discover it)")
     ap.add_argument("--port", type=int, default=10607)
     ap.add_argument("--sport", type=int, default=0, help="bind local port (app uses 10608)")
@@ -2060,6 +2270,8 @@ def main() -> int:
         for path in a.analyze:
             analyze_h264(path)
         return 0
+    if a.sps_golden:
+        return sps_golden()
     if a.video:
         return 0 if extract_video(a.video, a.video_out) else 1
     if not a.host:

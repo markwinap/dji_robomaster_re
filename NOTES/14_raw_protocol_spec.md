@@ -555,6 +555,427 @@ one of our own sessions**. It is not something a third party has to produce or c
 it is not video. It is the app's own encrypted side channel, and it is orthogonal to the
 camera path.
 
+#### 1.4.5 The encoder is a Hantro H1 driven by `dji_camera`, which takes a resolution on its command line (VERIFIED statically)
+
+Everything §1.4 measures is produced by one process, and it is not `dji_sw_uav` (§1.5) or
+`dji_hdvt_uav` — neither of those touches OMX at all. The chain, read out of the firmware dump:
+
+* `lib/libduml_hal.so` has `libOMX.hantro.H1.video.encoder.so` as a **DT_NEEDED** and calls
+  `H264EncStrmEncode` directly. Its encoder device is `duss_hal_attach_p1_venc` (`/dev/venc0..2`,
+  attached from `dji.json`'s `hal/device_list`), and its control surface is
+  `duss_hal_venc_set_ratectrl` / `duss_hal_venc_get_ratectrl` / `duss_hal_venc_scale`.
+* The process that calls those is **`bin/dji_camera`** — Camera Service, `dji/duml/service/camera/src/cs_entry.c`,
+  built `Sep 14 2020`. It also owns the wireless channel: `sw_v2_codec`, `sw_codec`,
+  `start stream chnl: protocol %d, usage %d`.
+* The Hantro coding control it drives exposes **`coding_ctrl.sliceSize`** — in *macroblocks*, with
+  `H264EncSetCodingCtrl: ERROR Invalid sliceSize` as the guard — plus `intraArea.{enable,left,right,
+  top,bottom}`, `intraSliceMap1..3` and `Intra period %d` / `New Intra period %d`. **That is the
+  mechanism behind §1.4.2's rolling intra refresh with no IDR**: it is the vendor's intra-area /
+  intra-slice-map feature, not a GOP setting. The HAL logs slices as `sliceCB slcIdx: %d, slcOff: %d,
+  slcSize:%d`.
+
+**Why this matters for the §1.9 lead.** `1004 = 1200` in the `3f/09` table now has a plausible
+destination with the right unit: a Hantro `sliceSize` measured in macroblocks, where 1200 is exactly
+one third of a 1280x720 picture. The mechanism is VERIFIED to exist; the wiring from `3f/09` to it is
+still untested.
+
+**Resolution is a camera-service setting, not a wire setting.** `dji_camera`'s getopt string is
+`hnlfa:p:t:Nwr:b:` and its own usage text is:
+
+```
+run with wireless in passive mode (default)      %s [-p 9000] [-t tcp|udp|ddp|udt]
+run with wireless in active mode                 %s -a 192.168.2.100 [-p 9000] [-t ...]
+run without wireless                             %s -n
+run with fb                                      %s -f
+run with local mb                                %s -l
+run with designated width & height, should be used carefully   %s -r width*height
+```
+
+`-h`/`-N`/`-w`/`-b` are not in the usage text; `-b` is most likely the `burst cap number: %d` the
+strings show. The service is launched **with no arguments at all** — `service dji_camera
+/system/bin/dji_camera`, `disabled`, `user root`, started by `on property:dji.factory_out=0` and
+stopped by `=1` (`tools/init.rc:151`, `:252`, `:255`) — so 1280x720 is a compiled default, and the
+picture size changes by restarting that service with `-r 640*360` or similar. It can also reconfigure
+without a restart: `change v_format: %dx%d@%dfps` and `cs param changed, restart encoder`, with the
+range coming from the sensor (`width:[%d - %d]step%d, height:[%d - %d]step%d`).
+
+`dji.json`'s `camera_service/mb_route_table/camera` has exactly one `channel: "wl"` entry — #10,
+`target: mobile`, `local_port: 10607`, `interface: iwlan0`, `protocol: sw_proto`, `priority: HIGHEST`,
+`server: true` — and it is **`status: 0`**, i.e. the v1 entry is disabled. The v2 link we use is built
+dynamically, not from that file.
+
+**Honest split, and the consequence for a 3DS port.** Over the wire, the encoder knobs we can reach
+are the `3f/09` table — slice size and rate control. **Picture size is not reachable over the wire**;
+it needs a shell on the robot and a `dji_camera` restart. So a wire probe must not be expected to
+change the resolution, and a 3DS-friendly picture is either an on-device change (needs root shell, and
+the sensor's supported-mode list is only known at runtime) or a transcode on a companion box.
+
+#### 1.4.6 Can the New 3DS hardware decoder take this stream? The arithmetic says yes (VERIFIED as arithmetic; three things unverified)
+
+The New 3DS **MVD** (`mvd:STD`, New 3DS only) is the only hardware H.264 path on the console. Its
+documented envelope, against the stream §1.4 measures:
+
+| MVD limit (documented) | value | this stream |
+|---|---|---|
+| input width/height for video processing | >=48, <4672, multiple of 8 | 1280x720 -- inside |
+| profiles/levels actually tested | Baseline/Main/High/High10 **Yes through Level 3.2**; 4.0 and up "No (untested)" | SPS says Main@**4.1** -- in the untested band |
+| output width/height (it has a hardware scaler + YUV->RGB) | >=16 | 720p -> 400x240 is free, no CPU scaling |
+
+**The level declaration is not the blocker.** 720p is 80x45 = **3600 macroblocks**, and at 25 fps that
+is **90,000 MB/s**. ITU-T H.264 Table A-1 gives Level 3.1 MaxFS 3600 and MaxMBPS 108,000 -- so this
+stream is *substantively* Level **3.1**, below MVD's tested 3.2 ceiling, even though its SPS declares
+4.1. Its 1-2 Mbit/s is nowhere near 3.1's 14 Mbit/s ceiling. Caveat: at 3.1 the DPB allows only
+**5 reference frames**, so if the encoder's `max_dec_frame_buffering` is larger the stream really is
+above 3.1 -- and that number is still unknown, because no capture in this repo contains a single video
+packet (§1.4's facts came from decoding, not from a recorded SPS).
+
+**The buffer is the part that bites, and it is computable.** MVD's `CalculateWorkBufSize` procedure is
+documented: `frame_size = aligned_w * aligned_h * 1.5`; `refs = floor(MaxDPB*1024 / frame_size)`;
+`buf = frame_size * (refs + 1)`, then `+= buf/6` with `FLAG_ENABLE_EXTRA_OP`, then `+ 0xFC8`. Running it
+on Nintendo's own case reproduces their published number exactly -- 854x480 at 3.2 aligns to 864x480,
+refs 12, **9,438,920 bytes**, the `MVD_DEFAULT_WORKBUF_SIZE` in libctru. For this stream:
+
+| asked at | refs | work buffer |
+|---|---|---|
+| Level 3.1 or 3.2, 1280x720 | 5 | **9,680,840 B** |
+| Level 4.1, 1280x720 | 9 | 16,132,040 B |
+
+So 720p needs *slightly more* than the browser's hardcoded default -- which is precisely the failure
+mode the homebrew MVD player maintainer hit when sizing the buffer by a `width*height*23` heuristic.
+**Use `mvdstdCalculateBufferSize()`, never `MVD_DEFAULT_WORKBUF_SIZE`.**
+
+**What the arithmetic does not settle:** (1) whether MVD accepts **multiple slices per picture** -- the
+official example feeds one NAL per picture and multi-slice support is undocumented, not known-bad;
+(2) whether it can **start without an IDR**, since the example stream begins with one and the robot
+never sends one (§1.4.2) -- the first ~1.8 s may be concealed garbage, which is survivable; (3) the
+**link**, 1-2 Mbit/s against a measured ~1.5 Mbps 3DS WiFi ceiling, which is the constraint most likely
+to decide the experience.
+
+**Decisive test, and it needs no robot: built at `../robomaster_3ds/tests/mvd_h264/`.** Six synthetic
+720p streams with this stream's shape (1280x720, 25 fps, Main + CABAC, ~1500 kbit/s) isolate the two
+unknowns, and a 3DSX feeds them to MVD NAL by NAL, printing the SPS it found, the work buffer
+`mvdstdCalculateBufferSize()` asked for, and a histogram of the per-NAL status codes:
+
+| fixture | slices | IDR? | refs | level | isolates |
+|---|---|---|---|---|---|
+| `A_s1_idr` | 1 | yes | 5 | 3.1 | sanity: must decode |
+| `B_s3_idr` | 3 | yes | 5 | 3.1 | multi-slice |
+| `C_s1_noidr` | 1 | no | 1 | 3.1 | no IDR at all |
+| `D_s3_noidr` | 3 | no | 1 | 3.1 | both at once |
+| `E_s3_noidr_l41` | 3 | no | 1 | 4.1 | the declared level, SPS+PPS every 45 pictures |
+| `F_join_mid` | 3 | no | 1 | 4.1 | joining live: starts on a P slice, references never sent |
+
+**No CIA and no `makerom` are needed (VERIFIED against Luma3DS's source).** `sysmodules/rosalina/source/
+hbloader.c`, the ExHeader-patch command, overwrites the 3DSX's service access control and dependency
+list, and when `osGetFirmVersion() >= SYSTEM_VERSION(2,50,0)` (9.6+ FIRM) *and*
+`svcGetSystemInfo(&dummy, 0x10001, 0) == 0` (New 3DS) it adds dependency `0x0004013020004102` (mvd) and
+the `mvd:STD` service; its `kernelCaps` also set kernel release 8.0, which is what the new linear memory
+mapping needs. So a plain `.3dsx` launched from the Homebrew Menu already has MVD — on New 3DS only,
+which is the same condition the console test checks with `APT_CheckNew3DS()`. (A kernel-version check
+would be wrong: an Old 3DS on current firmware is also >= 8.0.) The *hax 2.x payload family does not do
+this, so the requirement is Luma3DS.
+
+**Toolchain traps found while building the fixtures** (x264 r3222): `--repeat-headers` and
+`--noise-boost` do not exist; `--cabac` must be passed explicitly because `--preset ultrafast` silently
+drops the profile to **Baseline**, which would have made every fixture test the wrong profile; plain ABR
+overshot to 2.8 Mbit/s on this pattern, so `--vbv-maxrate 1500 --vbv-bufsize 1500` pins ~1.5 Mbit/s.
+`--intra-refresh` works at *macroblock* granularity and forces `ref=1`, while the robot refreshes whole
+*slices* with an unknown ref count — so C/D/E test "no IDR", not "the robot's exact refresh pattern".
+Dropping the IDR NALs, starting mid-picture and re-inserting SPS+PPS every N pictures are NAL-level
+edits x264 cannot do, so `cut_stream.py` does them.
+
+**One MVD call-site trap decides the whole test (VERIFIED against 3dbrew + libctru).**
+`mvdstdProcessVideoFrame(buf, size, flag, out)`'s `flag` must be **0**: when it is non-zero MVD returns
+`MVD_STATUS_NALUPROCFLAG` (0x17007) for `nal_unit_type 1`, "coded slice of a non-IDR picture", and skips
+that NAL — SKATER uses it as a decode speed-up. Type 1 is what the robot sends for *every P slice*
+(§1.4), so a non-zero flag throws the picture away and looks like a decoder rejection. `MVD_STATUS_BUSY`
+(0x17002) is transient and is *not* in `MVD_CHECKNALUPROC_SUCCESS`, so the harness retries before
+calling it a failure. libctru handles ProcessNALUnit's sequence id itself (0..0x11, wrapping) and
+already loops on BUSY inside `mvdstdRenderVideoFrame(..., true)`.
+
+**The console-side SPS parser is pinned to this tool's parser, and that found two bugs.** The 3DS test's
+reader lives in `tests/mvd_h264/source/h264sps.c` (ctru-free by design) and `robomaster_3ds/tests/
+test_h264sps.c` checks it against the same six `--sps-golden` records plus the fixture shapes — 14/14
+pass. Two bugs came out of the C twin, neither of which the Python path had: the SPS header is *three*
+bytes (profile, constraints, level), so skipping 16 bits instead of 8 puts `level_idc` in the wrong
+place and every `ue(v)` after it reads from the wrong bit; and `se(v)`'s sign comes from the parity of
+the `ue(v)` codeNum, so reading *k more bits* after it desynchronises only streams that use scaling
+lists — which is exactly why the scaling-list golden record is the one that catches it. A wrong parse
+here is not cosmetic: it sizes MVD's work buffer wrong, and the decoder then fails in a way that looks
+like "MVD rejected the stream".
+
+**First run on real hardware: the MVD *service* faulted, and the crash dump says the sizing was short,
+not the call sequence.** The harness launched, reached `mvd:STD` (so the Luma ExHeader patch in the §1.4.6
+note above is confirmed on a New 3DS), and then died. Luma's dump
+(`robomaster_3ds/tests/crash_dump/crash_dump_00000000.dmp`) decodes as: arm11 core 1, exception type 3
+(data abort), **current process `mvd` / title id `0004013000004102`** — the fault is inside the service,
+so nothing in our process can be blamed for the instruction, and no in-process error handler could have
+caught it. `far = 0x00000000`, DFSR `0x00000805` (translation fault, section), and the 96-byte code dump
+disassembles as Thumb up to `0x10f51c` and then ARM, with `pc = 0x0010f530` landing on:
+
+```
+0010f51c  mov  r2, #0
+0010f520  push {lr}
+0010f524  mov  r3, r2
+0010f528  mov  ip, r2
+0010f52c  mov  lr, r2
+0010f530  subs r1, #32          <- pc here (word eebd0ac0)
+0010f534  stmia cs, r0!, {r2,r3,ip,lr}
+```
+
+with `r0 = 0`: a `memset`-style fill loop storing to NULL, i.e. MVD was clearing a frame buffer it had
+been handed as NULL. `r1 = 0x001517e0` is that loop's remaining byte count, and it is `1382400 - 32` =
+**1280×720×3/2 minus one iteration**, so the buffer being cleared is exactly one 720p YUV420 frame. The
+548-byte stack dump under it is what localises the cause:
+
+| word | reading |
+|---|---|
+| `0x00151800` = 1 382 400 | 1280×720×3/2 — exactly one 720p YUV420 frame |
+| `0x00038400` = 230 400 | 1280×720/4 — one chroma plane |
+| `0x00011b5c` = 72 540, `0x000030dc` = 12 508 | the sizes of fixture A's IDR and first P slice *as passed to MVD*, 3-byte `00 00 01` prefix included |
+| `0x3012c000` / `0x2012c000` | a linear vaddr and its physaddr pair |
+
+So the IDR went through and MVD faulted while preparing the **second** picture, with 720p frame-buffer
+sizes live on the stack. That is consistent with the sizing caveat above rather than with a call-sequence
+error: the level-based `CalculateWorkBufSize` formula counts frame *pixel* buffers plus a sixth and says
+nothing about per-picture decoder metadata, so at 720p with 5 reference frames it under-asks. The harness
+now queries all three of MVD's methods (SPS level, level 4.1, and the reference-frame method using
+`num_ref_frames` from its own SPS parse), takes the maximum, and multiplies by a factor read from
+`sdmc:/mvd/wbfactor.txt` (default 200 %). It also logs each NAL *before* sending it and accepts
+`sdmc:/mvd/only.txt` to run one fixture, because a service fault kills the app with no chance of recovery
+mid-run; and two new fixtures bisect the remaining ambiguity — `G_small` (320×240, 1 slice, IDR, refs 5,
+where MVD's own sizing is trivially enough: a failure there means the call sequence is wrong and no 720p
+result means anything) and `H_s1_idr_ref1` (720p, 1 slice, IDR, `ref=1`, so two frame buffers instead of
+six: passes while A fails ⇒ the buffer/DPB sizing is the limit, not 720p).
+
+One numbering trap in that path, pinned by `test_h264sps.c` now that every level is asserted: MVD's
+`MVD_H264_LEVEL_*` values are Table A-1's rows *with 1.0b inserted at `0x01`*, so they are not the index
+of the `level_idc` in a list — 3.1 is `0x09`, 4.1 is `0x0C`, 5.2 is `0x10`. Asking for one row too low
+shrinks the work buffer, which is the failure mode above. (`level_idc` 12 is 1.3 and there is no `13`;
+`level_idc` 9 covers both 1.0b and 1.1 and the mapping takes 1.1, the larger.) The harness also now
+renders into its own `linearAlloc`'d buffer rather than the GSP framebuffer, so the output physaddr is
+one less thing that could be the NULL.
+
+**Second run: the sizing explanation is dead, and the sizes of the NALs themselves are the new lead.**
+The harness wrote its log to `sdmc:/mvd/log.txt` before dying, and that log contradicts the paragraph
+above. MVD's own `MVDSTD_CalculateWorkBufSizeConfig` answers for this SPS are 9 680 840 B at level 3.1
+and 16 132 040 B at 4.1; the harness allocated 19 361 680 B (200 % of the largest) and `mvdstdInit`
+returned `0x00000000`. So the buffer was not too small — 200 % of Nintendo's own number still faulted the
+same way. What the log then shows is the part the dump could not:
+
+| NAL | type | size | status | `remaining_size` |
+|---|---|---|---|---|
+| 1 | 7 (SPS) | 28 B | `0x17001` PARAMSET | 0 — consumed exactly |
+| 2 | 8 (PPS) | 7 B | `0x17001` PARAMSET | 0 |
+| 3 | 6 (SEI) | 694 B | `0x17001` PARAMSET | 0 |
+| 4 | 5 (IDR) | **72 540 B** | `0x17004` INCOMPLETEPROCESSING | **72 540 — nothing consumed** |
+| 5 | 1 (P) | 12 508 B | *log ends here*: the service faulted | — |
+
+So MVD never decoded the IDR at all, and the NULL 720p frame fill is what happens one NAL later, when it
+tries to build a picture whose reference does not exist. The dump's "the IDR went through" reading was
+wrong. And the one number that separates the refused NAL from every consumed one is size: **72 540 B is
+just over 64 KB**, and the SPS, PPS, SEI and the P slices are all far below it. Checking that against the
+fixture matrix fits without exception — the two runs died on fixtures whose IDRs are 70-90 KB, and
+`B`/`C`/`D`/`E`/`F`/`G` have no NAL above 27 KB.
+
+Three changes follow, none of which needs the robot. The harness now (a) feeds back the tail when MVD
+consumed *part* of a NAL, which is what 3dbrew's `remaining_size` ("total remaining unprocessed input
+data ... `Buffer_end_pos = bufsize - this value`") reads like the caller should do; (b) re-sends a NAL it
+consumed *none* of in pieces from `sdmc:/mvd/chunk.txt` (default 65536), which is how a per-call input cap
+would show up; and (c) sends MVD command `0x00180000` after `mvdstdInit`, which 3dbrew's H.264 init
+procedure lists between `0x00050100` and `0x001B0040` and which libctru never sends — verified by
+disassembling libctru's `mvd.o` and looking for the command-header words in each function's literal pool,
+the same check that confirms `mvdstdProcessVideoFrame` = `0x00080142`, `mvdstdRenderVideoFrame` =
+`0x00090042` (`ControlFrameRendering`) and that libctru keeps the `0x0..0x12` sequence number SKATER uses.
+The fixture matrix was rebuilt around the size observation: the 720p reference sweep (`H`..`K`, refs 1..4,
+plus `M` at refs 5) now runs at 600 kbit/s so that **no** NAL exceeds 64 KB, `A` keeps 1500 kbit/s and is
+the only fixture with oversized NALs, and `L_864x480_ref5` is a control at the size the New 3DS browser
+feeds MVD (`MVD_DEFAULT_WORKBUF_SIZE` is its answer). `M` passing while `A` fails is the cap; all of them
+failing at any bitrate is a resolution or frame-store ceiling, and the smallest passing ref count is then
+the budget. If the cap is real it is a fixture artifact and not a link problem — the S1's own slices are
+12-15 KB, nowhere near 64 KB — and `B`..`F`, the multi-slice and no-IDR fixtures that decide the design,
+finally get to run.
+
+**Third run: the 64 KB cap is dead too, and the real blocker is that MVD never accepted our
+configuration.** Run 3 ran the controls first (`G, L, M, B, C, D, E, F, H, I, J, K, A`) and both controls
+got far enough to refute the size theory outright:
+
+| fixture | IDR size | IDR status | next NAL |
+|---|---|---|---|
+| `G_small` 320×240 | 22 182 B | `0x17004`, `remaining = 22 182` — nothing consumed | P 4286 B → `0x17003` FRAMEREADY, `end_physaddr = 0x201316a6` = `0x2012c000 + 22 182` |
+| `L_864x480_ref5` | 54 218 B | `0x17004`, `remaining = 54 218` | P 11 088 B → `0x17003`, `end_physaddr = 0x201393ca` = `+54 218` |
+| `M_s1_idr_lowbr` 720p | 30 413 B | `0x17004`, `remaining = 30 413` | log ends at NAL 5, then the same `mvd` fault (`far=0`, `dfsr=0x805`, `pc=0x0010f530`, `r1=1280×720×3/2−32`) |
+
+A 22 KB IDR behaves exactly like the 72 KB one, so there is no per-call input cap. And the IDR is not
+merely refused: the *next* NAL returns FRAMEREADY with `end_physaddr` just past the IDR's bytes, which is
+what a decoder that buffers slice NALs and completes a picture only when the following NAL arrives looks
+like — so `INCOMPLETEPROCESSING` on a slice is plausibly normal, and 3dbrew's H.264 procedure never
+promises one call per picture ("the parameter sets ... with the main video processing starting
+afterwards").
+
+What all three fixtures share, at 320×240 as much as at 720p, is `MVDSTD_SetConfig` and
+`mvdstdRenderVideoFrame` both returning **`0xD9617109`**. Disassembling libctru's
+`mvdstdRenderVideoFrame()` says what that cost, and it is the most important finding of the three runs:
+
+```
+001e0044  MVDSTD:SetConfig              <- sent first
+00090042  MVDSTD:ControlFrameRendering  <- only if SetConfig returned 0x17000
+```
+
+So every fixture in every run decoded with **no configuration set by us at all** — no input size, no
+output buffer, no frame-store geometry — which is exactly the state that would produce both the slice
+refusals and a NULL 720p frame fill. It also explains the difference from the devkitPro example, which
+does decode H.264 on real hardware: its video path never calls `MVDSTD_SetConfig` by hand, it calls
+`mvdstdGenerateDefaultConfig(&config, 240, 400, 240, 400, NULL, outaddr, outaddr)` and hands that to
+`mvdstdRenderVideoFrame(&config, true)`.
+
+Two commands libctru does not wrap are the way in (both from 3dbrew, with the word layouts confirmed
+against libctru's own encodings in `mvd.o`): `MVDSTD:GetConfig` `0x001D0042` (`size`, `(size<<4)|12`,
+buffer ptr — "DMAs 0x11C bytes from a MVD state structure" into it) and `MVDSTD:ControlFrameRendering`
+`0x00090042`. SKATER's recipe is **get-config / edit / set-config**; libctru never calls GetConfig, and
+`mvdstdGenerateDefaultConfig()` memsets all `0x11C` bytes and then writes only fourteen of the seventy-one
+words — `inwidth`/`inheight`, `input_type`/`output_type`, `outwidth`/`outheight`,
+`physaddr_outdata0/1`, and the YCbCr→RGB constants (298/409/208/100/516) when the output type is not
+`0x00020001`. Fifty-seven words therefore reach MVD as zero. The harness now dumps MVD's own config,
+prints the words it differs from, and then offers MVD a table of fourteen variants and
+logs each one's Result — libctru's config as-is, the devkitPro example's shape, MVD's
+own state, MVD's own state with our dimensions, MVD's own state plus SKATER's whole
+field list, and then single-field changes on top of libctru's (`outdata1 = outdata0`,
+the crop block, the output-position block, both, `0xA8 = 1`, `0x08 = 1`, SKATER's flags
+alone) plus probe-only variants that force 320×240 input and output-equals-input. The
+first accepted *usable* one is re-sent last so it is the live config; if none is
+accepted the harness says so and, at the second probe point only, sends
+`ControlFrameRendering` on its own. `tests/mvd_h264/README.md` has the table.
+
+Reading 3dbrew's two tables against each other also corrected a claim this note
+made earlier. The word at `0xA8` is *not* a contradiction: the field table calls it
+"Unknown, doesn't seem to have a visible affect on the output", and the words it
+says "must be zero for video-processing" are `0xAC` and `0xD8` — which is exactly
+what SKATER writes there (0), while it hard-codes 1 at `0xA8`. So the two tables
+agree, and there is no documented field rule our config breaks. What the SKATER
+table does settle is `physaddr_outdata1` (`0x68`): SKATER hard-codes **0** for
+video processing, so a zero `outdata1` is not a requirement — the devkitPro example
+passes `outaddr` for both, so both shapes are known to work, and the probe table
+carries both to separate "one of these is required" from "either is fine".  And nothing in
+the documented field rules is violated by our config: 1280×720 and 864×480 are both inside
+video processing's 48..4672 with the low 3 bits clear, the output is 240×400, and
+`physaddr_outdata0` is a non-zero 8-byte-aligned physaddr.
+
+The error code points away from the fields as well. 3dbrew documents only two MVD
+result codes with meanings: `0xD961710F` = "Invalid configuration, mainly when
+setting the config", and `0xD961710A` = the wrong-input-type-for-the-mode case that
+comes back from `ProcessNALUnit`. `0xD9617109` is in neither list, and the table's
+own pattern (status `0x17000+n` for the documented statuses, `0xD961710F` for
+"invalid configuration") makes `0x109` a different failure, not a variant of the
+configuration one. So MVD is not reporting that a field failed validation.
+
+That leaves *when* the config is sent, and it is the one structural difference left
+between this harness and the only known-working sequence. The example's loop feeds
+every NAL to `ProcessNALUnit` with no config set by the caller at all, and only
+calls `mvdstdRenderVideoFrame()` — which is what sends SetConfig — once a NAL comes
+back as something other than `PARAMSET`/`INCOMPLETEPROCESSING`, i.e. once a frame is
+ready. 3dbrew's `0x17002` BUSY entry says the same from the other side: when
+`0x00090042` returns BUSY, "SKATER uses the {`MVDSTD:GetConfig`, `MVDSTD:SetConfig`,
+and `0x00090042`} commands again (same config as before)" — a shipping title
+re-setting the config mid-stream, after decoding has started. So the probe now runs
+twice: once before the NAL loop, and once at the first frame-ready NAL if nothing was
+accepted. If `mvd-own` — MVD's own state, byte for byte — is refused at the first
+point and accepted at the second, the answer is timing, not fields.
+
+The init sequence, at least, is now known to be right, and that closes a question
+this note had open. Disassembling `mvdstdInit()` instruction by instruction: it sends
+`Initialize` (`0x00010082`), then for video mode `0x00050100` with four zero
+parameters, then `0x00180000`, then `0x001B0040`, then a `0x00090042` call whose
+first parameter is 1, looped while the status is `0x17002`. The `0x001B0040`
+parameter is worth noting: `moveq r9, #1` on the `syspool == NULL` path, so libctru
+passes **1** — the value SKATER uses and the only one 3dbrew says writes output at
+all, since any other "results in no data being written to the output buffer ...
+without any errors being thrown". So MVD is already rendering with its own default
+config before the caller's first NAL, and the harness's own `0x00180000` is
+redundant, which is what its constant `0x17000` in all three runs was telling us.
+
+Two smaller things the same disassembly settled. `mvdstdInit()` does `linearAlloc(workbufsize)` **in the
+homebrew process** and hands it to MVD as a static buffer — which is why SYSTEM free never moved by a
+single byte across a 19 MB `mvdstdInit()` in three runs, and why the harness now logs
+`linearSpaceFree()`, the only counter that can see it. And the NAL loop no longer stops at the first
+error: run 3 stopped at NAL 5 of 28 because the *render* failed, which threw away the rest of the
+histogram, so render failures are counted separately and only twelve refused NALs in a row end a fixture.
+
+#### 1.4.7 Run 4 on hardware: the decoder works, and SetConfig was being sent as a cache line (VERIFIED on hardware)
+
+The fourteenth config variant settled it. Every one of them — including `mvd-own`,
+MVD's own state read back with `GetConfig` and handed straight back to it — came
+back `0xD9617109`, at both probe points, at 320×240 and at 864×480. No theory
+about *fields* or about *timing* survives "MVD rejects its own bytes", and the
+answer was in the run's own NAL log:
+
+```
+nal  1..3  t7/t8/t6   27/7/690 B  -> 0x17001 PARAMSET
+nal  4     t5        22182 B      -> 0x17004 INCOMPLETEPROCESSING remaining=22182
+nal  5..28 t1         143..5656 B -> 0x17003 FRAMEREADY, remaining=1
+NALs processed 28, frames rendered 0, render failures 24
+status OK=0 PARAMSET=3 BUSY=0 FRAMEREADY=24 INCOMPLETE=1 FLAG=0
+```
+
+Two corrections fall out of that. First, **the IDR was never refused**:
+`MVD_STATUS_INCOMPLETEPROCESSING` is on libctru's own
+`MVD_CHECKNALUPROC_SUCCESS` list, and the `remaining == full size` reading of it
+was an artefact of how the harness reported the field — the same for the
+`remaining = 1` on every slice from NAL 6 on, which is the trailing zero byte of
+the next Annex-B start code. Second, **the decoder was decoding**: 24 of 28 NALs
+returned `FRAMEREADY` at 320×240, and `L` behaved identically at 864×480. What
+failed in all four runs is only the render half.
+
+`GetConfig` also finally answered, and MVD's defaults are worth having on the
+record because they explain the crash:
+
+```
+in 720x576  out 720x576  in_type 00020001  out_type 00041001  out0 0  out1 0
+```
+
+MVD decodes into a **720×576 frame store with no output buffer at all** until a
+config is accepted — it ignores the SPS for that geometry, which is why the
+320×240 fixture decoded happily. The 720p fixture's crash is that state going
+wrong: `crash_dump_00000001.dmp` is `r0 = 0`, `r1 = 1280*720*3/2 - 32`, `r4 =
+ffff8001` (the current-process pseudo-handle) and `r5 = 3025bf00`, a vaddr in our
+linear heap — a frame fill through NULL, in a service whose frame store is
+allocated inside the `mvd` process and therefore invisible to every memory
+counter this app has.
+
+The cause of the rejection is a cache-management bug in this harness, and it is
+the one difference from the devkitPro example that survived every other
+comparison. `MVDSTD:SetConfig` passes the config as a **static buffer**, i.e. an
+address, so MVD's handler reads the 0x11C bytes out of RAM; the harness wrote them
+with ordinary stores and left them in the ARM11's D-cache. libctru does not flush
+them — `MVDSTD_SetConfig()` is a bare `svcSendSyncRequest` — and the example only
+flushes by accident, because it calls `GSPGPU_FlushDataCache()` on its buffers
+before every command. So MVD was validating stale memory in all four runs, which
+is exactly the shape of "every variant refused, including MVD's own". The harness
+now flushes before every SetConfig and before `mvdstdRenderVideoFrame()`, and
+libctru's config for a fixture lives in a linear slot rather than on the stack so
+that it can be flushed at all.
+
+Two rules worth keeping from the same page, both of which the harness now respects
+or tests: 3dbrew warns that "linear-memory vaddrs passed to this service should be
+in the 0x30\* region, MVD-sysmodule doesn't support the 0x14\* region", and
+`SetupOutputBuffers` (`0x001F0902`) / `OverrideOutputBuffers` (`0x00210100`) are a
+pair — the latter fills "the global table used by `SetupOutputBuffers`", both are
+used by the New 3DS Internet Browser, and libctru wraps them as
+`mvdstdSetupOutputBuffers()` / `mvdstdOverrideOutputBuffers()` which **nothing in
+the video path calls**. They stay untested; the flush explains the failure without
+them, and the next run will say whether anything is left to explain.
+
+The 720p crash is now also *guarded*, because it destroyed a verdict: with no
+config accepted, MVD's live geometry stays 720×576 and its frame store is
+allocated in its own process, so a fixture whose frame store is larger than the
+live config's faults the service and produces no histogram at all. The harness
+compares the stream's macroblock count against the live config's and skips such a
+fixture with an explanation.
+
+What is still open is the actual design question — multi-slice, no-IDR, and the
+720p reference budget — because `B`..`F` and `H`..`K` have never produced a
+verdict. Run 5 should: the decoder half was already working in run 4.
+
 ### 1.5 Who owns UDP 10607 — `dji_sw_uav` is a bridge, not a server (VERIFIED statically)
 
 `dji_sw_uav` is the whole 10607 service and it is tiny: 96 symbols, of which 8 are real code
@@ -1225,6 +1646,45 @@ boot, not on the link. The gateway test now pins the default session as exactly 
 `48` frames, nothing else, all on type 5, all before the first stick frame.
 DJI's own SDK table calls this command `RM/GAME_STATE_SYNC` (`duml_cmdset.py:875`), which fits a
 parameter-table write; which of the 13 keys carries the enable is still unknown.
+
+**The same blob is also the encoder's parameter table (LEAD, not yet tested live).** Re-parsing it
+against the stream facts of §1.4.2 lines up too well to be coincidence:
+
+| key | value | reading |
+|---|---|---|
+| `1004` | 1200 | **macroblocks per slice.** A 1280x720 picture is 80x45 = 3600 MB, and the steady-state frames carry exactly 3 slices at `first_mb_in_slice` 0 / 1200 / 2400 -- 1200 MB each. 3600/3 = 1200, exact. So `1004` is very likely the slice size, and `1004 = 3600` should give **one slice per frame**. Whether a single slice is actually required by the 3DS MVD is **unverified** -- the official example feeds one NAL per picture, but multi-slice support is undocumented, not known-bad. |
+| `1009` / `1010` | 3000 / 1500 | bracket the measured rate: 1.0-2.0 Mbit/s over the same link (§1.4.1). Reads as a rate-control max/min pair (kbps-ish scale), not a picture parameter. |
+| `1600` | 60000000 | 60 MHz -- a clock, referenced by L3's `1200`. |
+
+**No width or height number exists anywhere in the 236 bytes** -- nothing is 1280, 720, 80 or 45.
+So the picture geometry is not in this table, and §1.4.5 says why: resolution is a `dji_camera`
+service setting (its `-r width*height` command line), while the wire table reaches the Hantro encoder's
+`sliceSize` and rate control. The honest reading is that only *slice size* and *rate control* are
+exposed over the wire. Single-slice 720p is the change the 3DS port actually wants, and §1.4.6 shows
+the New 3DS decoder is not the thing a resolution change would have fixed -- but it is an inference
+until the probe runs.
+
+**Probe: `tools/stream_res_probe.py`.** Parses the `3f/09` table, edits *values in place* (never
+drops a record -- the lists are count-prefixed and L3 cross-references L2 ids, see above), rebuilds
+a byte-identical-length blob, and runs a variant battery: baseline, `1004=3600` (one slice),
+`1004=900` (four slices), `1009/1010` bitrate pair, `1003` halved, `1007=1` (intra period). Each
+variant records video at a **fixed ack rate**, because our ack rate *is* the encoder's rate control
+(§1.4.1) -- varying it alongside the config would measure the throttle instead of the config. The
+baseline runs first *and last*: if the last baseline looks like the previous variant, the write was
+persisted. `--selftest` passes offline (round-trip byte-identical, 2-4 bytes differ per variant,
+unknown ids rejected). **Not yet run live: the robot has been unreachable (100% ping loss) since the
+tool was written, so every number in the table above is still a lead.**
+
+**The SPS parser that reads the result is validated offline: `--sps-golden` (6/6).** Golden records
+are taken from the public conformance streams in openh264's `res/` directory, whose *filenames state
+the picture size*, so the expectations come from the encoder and not from this parser, and the check
+needs neither a capture nor a decoder. It covers the robot's own profile (Main: the SPS carries **no**
+`chroma_format_idc`/scaling fields -- those exist only for the High family, and reading them on a Main
+SPS walks the cursor off the end and garbles everything after it), Baseline, High with real 8x8
+scaling matrices, and a cropped 1080p where height != mbs_h*16. Two parser bugs came out of it: the
+profile gate above, and `scaling_list()`'s `nextScale == 0` case, which must leave `lastScale`
+unchanged. `analyze_blob()` also now takes the slice header's `frame_num` width from the SPS instead
+of assuming 4 bits.
 
 **The 62-byte motion push is condition-gated, the 11-byte `gimbal_pos` push is not (VERIFIED as a
 difference; the condition is an INFERENCE).** Once `48/01`+`48/03`+`48/04` are subscribed from our
@@ -2016,6 +2476,12 @@ not captured; the vbus subjects above are the supported path.
     re-sends them every 45 frames.
   TCP 40921 is the *SDK* media door; it yields plain H.264 too, but recent firmware does not
   open it. The duss bus and the USB CDC gadget remain available as well.
+* **`3f/d2` is not on the app's media path at all (VERIFIED, `--inventory
+  captures/app_all.pcap`).** The app's whole session has no `3f/d2` from client to robot --
+  the only media-shaped config write in it is `3f/09`. So the resolution argument of the
+  SDK's `3f/d2` belongs to the TCP 40921 path above, and asking the **10607 link** for a
+  different picture means editing the `3f/09` parameter table (§1.9), not sending `3f/d2`.
+  The app gets 720p on 10607 without ever sending it.
 
 ---
 
@@ -2107,3 +2573,18 @@ because a stick frame is also the flow-control ack.
 both downstream ports state full authority (±660 = 3.5 m/s / 600 deg/s) as a configurable
 convention, not a calibration — and ch2/ch3/ch5, which the app never deflects in any capture we
 hold, so their meaning is untested (shooter spin-up/fire is a GUESS).
+**New in §1.9, still a LEAD:** reading the `3f/09` blob as the *encoder's* parameter table —
+`1004 = 1200` is exactly the macroblock count of one of the three steady-state slices, so it plausibly
+sets slices-per-frame, and `1009`/`1010` plausibly bracket the rate-control range. The arithmetic is
+VERIFIED (re-parsed to the byte, and 3600/3 = 1200 against the measured `first_mb_in_slice` stride);
+the *meaning* is untested, because `tools/stream_res_probe.py` has never run live — the robot has been
+unreachable since it was written. What is settled around it: the app's session never sends `3f/d2`
+(§8), so the 10607 picture cannot be asked for through that command; and the SPS parser that will read
+the answer is validated 6/6 against public conformance streams by `--sps-golden`, which also caught two
+real parser bugs (High-family-only SPS fields, `scaling_list` repeat case).
+**Settled statically in §1.4.5:** the encoder is a **Hantro H1** reached through `libduml_hal.so`
+(`coding_ctrl.sliceSize` in macroblocks, `intraArea`/`intraSliceMap` = the rolling refresh of §1.4.2),
+and the process that drives it is **`bin/dji_camera`**, which takes **`-r width*height`** on its command
+line and is started by init with *no* arguments. So picture size is an on-device setting, not a wire
+setting — the wire reaches slice size and rate control only. That reframes the probe: it can test
+`1004`/`1009`/`1010`, and it must not be expected to change the resolution.

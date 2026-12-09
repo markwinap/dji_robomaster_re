@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
 """find_robot.py - which address is the robot answering from, on *this* interface?
 
-Discovery is not usable on this firmware: the SN advertisement on 40927 runs at
-2 Hz but the 45678 session blob is never sent at all, because the robot has no
-SDK session to advertise ("connection port is 0" -> "socket send error Invalid
-argument", 24k+ times in its own blackbox logs). NOTES/12_sdk_api_map.md §1. So a
-client has to be handed the address, and when the interface is new -- a USB
-network interface to the chassis, a fresh AP -- the address is exactly what is not
-known.
+Discovery is half usable on this firmware: the SN advertisement on 40927 runs
+at ~2 Hz and IS alive even on a cold boot with no app ever connected
+(VERIFIED 2026-12-01, NOTES/14 §1.12, NOTES/16 §16.2) — the `sn` mode below
+just listens and reads the source address. What is dead is the 45678 session
+blob: the robot has no SDK session to advertise ("connection port is 0" ->
+"socket send error Invalid argument", 24k+ times in its own blackbox logs),
+NOTES/12_sdk_api_map.md §1. The official app's own LAN broadcast is a third
+protocol, app-side, see NOTES/21 when it exists.
 
-Three probes, all read-only, none actuates anything:
+Four probes, all read-only, none actuates anything:
 
+  sn    listen on 40927 for the robot's SN advertisement; the datagram's
+        source address is the robot. Needs to know NOTHING about the
+        network -- but the beacon only runs while the robot's own
+        dji_network manages the WiFi (AP mode, or app/QR-paired STA; a
+        hand-run wpa_cli join silences it, NOTES/21 section 21.5).
   ping  ask the address the robot always has in AP mode: the AP is .1 of the
         network we were handed, because that is what the SDK hardcodes
-        (config.py:157 ROBOT_DEFAULT_WIFI_ADDR = 192.168.2.1). No matching and
-        no guessing, so this is the default.
+        (config.py:157 ROBOT_DEFAULT_WIFI_ADDR = 192.168.2.1, and dji_network
+        itself runs `ifconfig wlan0 192.168.2.1 up`). No matching and no
+        guessing, so this is the default.
   arp   ping the interface's broadcast address, then match the robot's MAC.
         Useful in STA mode, where the address is a DHCP lease we do not control.
         Unreliable on macOS: with a ping to 192.168.2.1 answering 6/6, plain
@@ -25,13 +32,14 @@ Three probes, all read-only, none actuates anything:
         reachable and the manage handshake works from us -- but it is 254
         unicast frames, so run it last.
 
-  ./find_robot.py                      # ping on every non-loopback iface
-  ./find_robot.py --iface en0          # one interface
-  ./find_robot.py --iface en5 arp      # MAC match (STA mode)
-  ./find_robot.py --iface en5 udp      # the 10607 question, whole /24
-  ./find_robot.py --mac 60:60:1f:cd:f8:d5
+  ./tools/find_robot.py                    # ping on every non-loopback iface
+  ./tools/find_robot.py --iface en0        # one interface
+  ./tools/find_robot.py --iface en5 arp    # MAC match (STA mode)
+  ./tools/find_robot.py --iface en5 udp    # the 10607 question, whole /24
+  ./tools/find_robot.py sn                 # listen on 40927, any interface
+  ./tools/find_robot.py --mac 60:60:1f:cd:f8:d5
 
-Stdlib only, Python 3.6+.  No interface is ever configured or torn down: this
+Stdlib only, Python 3.6+. No interface is ever configured or torn down: this
 reads `ifconfig`/`arp` and sends datagrams, nothing else, so a laptop that must
 keep its existing default route keeps it.
 """
@@ -42,11 +50,13 @@ import socket
 import struct
 import subprocess
 import sys
+import time
 
 # The S1's own NIC. Same MAC in AP and STA mode; `ip link` on the robot prints it
 # and the DHCP leases we have seen agree (NOTES/01_status.md).
 DEFAULT_MAC = "60:60:1f:cd:f8:d5"
 SWV2_PORT = 10607
+SN_PORT = 40927  # robot broadcasts its SN here, ~2 Hz (NOTES/14 §1.12)
 
 
 def run(cmd: list) -> str:
@@ -211,21 +221,77 @@ def probe_udp(iface: str, targets: list, wait: float, quiet: bool) -> list:
     return [a[0] for a in answers]
 
 
+def probe_sn(wait: float, quiet: bool) -> list:
+    """Listen on 40927 for the robot's SN advertisement.
+
+    The payload is the serial as a plain string, NUL padded -- no header
+    (NOTES/14 §1.12: `159CG9B00504BN\\0`, ~2 Hz, from source port 56789).
+    The source address of the datagram is the robot's current IP, so this
+    probe needs no interface, no subnet and no prior knowledge -- as long
+    as the beacon runs (see module docstring: a hand-run wpa_cli join
+    silences it, NOTES/21). One beat is enough at 2 Hz.
+    """
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("0.0.0.0", SN_PORT))
+    except OSError as e:
+        print(f"[sn] cannot bind {SN_PORT}: {e} (another listener?)", file=sys.stderr)
+        return []
+    sock.settimeout(min(wait, 1.0))
+    found = []
+    deadline = time.time() + max(wait, 2.5)  # cover a missed beat at 2 Hz
+    while time.time() < deadline:
+        try:
+            data, peer = sock.recvfrom(2048)
+        except socket.timeout:
+            continue
+        except OSError:
+            break
+        sn = data.split(b"\0", 1)[0]
+        if (12 <= len(sn) <= 16 and all(32 <= c < 127 for c in sn)
+                and any(48 <= c < 58 for c in sn) and any(65 <= c < 91 for c in sn)):
+            if not quiet:
+                print(f"[sn] {peer[0]} advertises SN {sn.decode()} "
+                      f"({len(data)} B from port {peer[1]})")
+            found.append(peer[0])
+            break
+        elif not quiet:
+            print(f"[sn] {peer[0]} sent {len(data)} B of something else: "
+                  f"{data[:16].hex()}")
+    sock.close()
+    return found
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--iface", help="interface to probe (default: every IPv4 one)")
     ap.add_argument("--mac", default=DEFAULT_MAC, help=f"robot MAC (default {DEFAULT_MAC})")
-    ap.add_argument("what", nargs="?", default="arp", choices=["arp", "udp", "all"])
+    ap.add_argument("what", nargs="?", default="arp",
+                    choices=["sn", "arp", "udp", "all"])
     ap.add_argument("--wait", type=float, default=0.4, help="reply window for udp")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
 
+    hits = []
+    if a.what in ("sn", "all"):
+        hits += [("sn-listen", ip) for ip in probe_sn(a.wait, a.quiet)]
+        if a.what == "sn":
+            if not hits:
+                print("\nnothing on 40927 in the listen window: the robot is off, "
+                      "on another network, or a stale listener owns the port.")
+                return 1
+            print("\nrobot at: " + ", ".join(f"{i}={ip}" for i, ip in hits))
+            print("use it as:  ./tools/sw_v2_client.py --host <ip> --manage ...")
+            return 0
+
     ifs = interfaces()
     if not ifs:
-        print("no interface with an IPv4 address", file=sys.stderr)
-        return 2
+        if not hits:
+            print("no interface with an IPv4 address", file=sys.stderr)
+            return 2
+        ifs = {}
     names = [a.iface] if a.iface else [k for k in ifs if k != "lo0"]
-    hits = []
     for iface in names:
         found = probe_arp(iface, a.mac, a.quiet)
         hits += [(iface, ip) for ip in found]

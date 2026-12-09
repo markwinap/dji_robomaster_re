@@ -9,6 +9,10 @@ firmware `00.06.0521`, connected over USB ADB as root.
 > firmware — `dji_verify` never sees `.pro.fw.sig` files. Current state:
 > [`10_waes_whitebox.md`](10_waes_whitebox.md) and
 > [`11_offline_harness_overnight.md`](11_offline_harness_overnight.md) §6–§10.
+>
+> **Status update (2026-12-07):** app RE + STA discovery + the 3DS client fix
+> are in flight and uncommitted — full handoff, resume steps and blocked items
+> in [`22_work_in_progress.md`](22_work_in_progress.md).
 
 ---
 

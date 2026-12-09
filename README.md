@@ -149,13 +149,16 @@ adb forward --remove tcp:2222
 ### Over WiFi
 
 ```bash
-ssh root@192.168.239.1          # while joined to the robot's own AP RMS1-cdf8d5
+ssh root@192.168.2.1            # while joined to the robot's own AP RMS1-cdf8d5
 ssh root@<robot-lan-ip>         # while robot is joined to your LAN (wpa_cli, see below)
 ```
 
 > No mDNS/DNS on the robot — `ssh root@robomaster` only works if you add a hosts entry
 > on the client (one-time, needs sudo):
-> `echo "192.168.239.1 robomaster" | sudo tee -a /etc/hosts` (update IP when on LAN).
+> `echo "192.168.2.1 robomaster" | sudo tee -a /etc/hosts` (update IP when on LAN).
+> (This table once said `192.168.239.1` for the AP — that address appears nowhere in
+> the current post-0801 firmware backup; `dji_network` runs `ifconfig wlan0
+> 192.168.2.1 up`. If an older firmware really used 239.1, treat it as a fallback.)
 
 ### Managing keys
 
@@ -225,7 +228,7 @@ by-name symlinks: `/dev/block/platform/comip-mmc.1/by-name/{amt,blackbox,cache,d
 ### Network interfaces & addresses (set by `start_dji_system.sh`)
 | Interface | IP | Role |
 |---|---|---|
-| wlan0 | 192.168.239.1 (AP subnet) | Robot SoftAP `RMS1-cdf8d5` (SSID suffix = wlan0 MAC tail) |
+| wlan0 | 192.168.2.1 (AP mode) — DHCP pool `192.168.2.20-254` (`/etc/udhcpd_wifi.conf`) | Robot SoftAP `RMS1-cdf8d5` (SSID suffix = wlan0 MAC tail). **Correction (2026-12-07):** an earlier table here said `192.168.239.1`; no binary or script in the backup contains that address — `dji_network`'s own strings run `busybox ifconfig wlan0 192.168.2.1 up` (AP) / `192.168.1.2` (STA fallback), and NOTES/08 measured 239.1 unreachable |
 | rndis0 | 192.168.42.2 | USB RNDIS to host PC |
 | usb0 | 192.168.1.10 | second USB interface (set in boot script) |
 | lmi42 | 192.168.41.1/24 | SDR link (absent on this unit) |
@@ -1450,7 +1453,7 @@ cp /data/dropbear/env.bin /sdcard/env.bin
 ## Copy data to device using ftp
 
 ```bash
-ftp 192.168.239.1        # robot SoftAP IP (or rndis0: 192.168.42.2 over USB)
+ftp 192.168.2.1          # robot SoftAP IP (or rndis0: 192.168.42.2 over USB)
 Name: root  (password: any/none)
 ftp> put filename        # lands under /ftp (maps to device root)
 ```

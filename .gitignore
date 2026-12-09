@@ -28,9 +28,10 @@ blackbox_logs/
 # overnight RE job output
 out/
 
-# Official RoboMaster app installers (416 MB). Re-downloadable; the protocol
-# layer is lib/arm64-v8a/libunitybridge.so, extracted under out/apk/.
+# Official RoboMaster app installers (416 MB + 245 MB). Re-downloadable; the
+# protocol layer is lib/arm64-v8a/libunitybridge.so, extracted under out/apk/.
 android_apk/
+win_exe/
 
 # Robot/app packet captures (regenerated on demand with tcpdump on the
 # robot; too large to track, referenced by name in NOTES).
