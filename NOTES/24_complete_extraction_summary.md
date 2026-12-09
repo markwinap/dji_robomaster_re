@@ -252,22 +252,36 @@ Blocked on hardware access (`adb devices` empty at session end).
 - **VERIFIED**: wire capture — 35 pairs, `01/04` @ 34 Hz (`out/wire_inventory.json`)
 - **VERIFIED**: 3DS discovery stages + manual IP entry (host tests pass, clean build)
 - **INFERENCE**: RBI de-obfuscation on the app side uses the same XOR keystream
-- **LOW CONFIDENCE**: Windows native key→pair mapping (obfuscated `.pdata`)
+- **LOW CONFIDENCE**: Windows native key→pair mapping — `.dji0`/`.pdata` section is encrypted, decryption attempt negative (NOTES/23 §8)
 - **NOT WIRE-LEVEL**: DJIKeys→wire translation inside `unitybridge` — use
   `out/unified_commands.json` for wire pairs
 - **NEEDS TESTING**: Option 2 (WiFi config via commands); all robot-side fixes
 
 ---
 
-## 9. Next Steps
+## 9. Next Steps (updated 2026-12-09)
 
-1. **Hardware verification** (blocked on robot access):
-   - Robot-side beacon fix per NOTES/21 §21.6, then on-air re-test of manual STA
-   - 3DS: AP-mode discovery, STA sweep, manual IP entry on real hardware
-   - Option 2 WiFi-config commands end-to-end
-2. **AP-mode UX**: document `max_num_sta=1` (phone must let go of `RMS1-<sn>`)
-3. **Command work**: implement against `out/unified_commands.json`; the 8
-   SDK-unnamed wire pairs (`02/e4`, `3f/03`, …) remain open (NOTES/18 §5)
+**Done offline (this session)**:
+- 4 unnamed wire pairs (`02/e4`, `3f/03`, `3f/0e`, `07/3f`) attributed in
+  prose with confidence labels — NOTES/18 §5.1. `out/unified_commands.json`
+  unchanged (attributions earned no wire-table names).
+- App-side listener on 45678/56789 proven from decompiled C# and the RBI
+  keystream identity (firmware `encode` ≡ app `SimpleDecrypt`) — NOTES/21 §21.7.
+- Timer period units resolved (= µs), SME event ids and dispatcher masks
+  resolved — NOTES/21 §21.8.
+- `.dji0` section decryption attempted, negative result documented —
+  NOTES/23 §8 (native per-function attribution stays blocked).
+- 3DS client: RBI decode on 45678 + pairing reply on 56789
+  (`disc_rbi_decode`, `disc_build_pair_reply`, `listen_rbi` stage), host
+  tests pinned to the NOTES/21 §21.1 keystream golden — robomaster_3ds
+  `src/discovery.{c,h}`, `tests/test_discovery.c`.
+
+**Blocked on hardware (robot not attached)**:
+- Robot-side beacon fix per NOTES/21 §21.6, then on-air re-test of manual STA
+- On-robot `netstat -lu` / log checks for the 40927 + 45678 beacons
+- 3DS: AP-mode discovery, RBI stage, STA sweep, manual IP entry on real hardware
+- Pairing reply on 56789 end-to-end (needs a real `isPairing` window)
+- Option 2 WiFi-config commands end-to-end; `npm run live:stick`
 
 ---
 
@@ -283,5 +297,7 @@ extracted and documented — and they are different things.
 and the robot emits zero beacons. It is not merely a missing AppID.
 
 **The 3DS client was changed, not just documented**: three-stage discovery and
-runtime manual IP entry (persisted to SD) landed this session, with host tests
-passing and a clean 3DS build. Hardware verification of all of it is pending.
+runtime manual IP entry (persisted to SD) landed earlier, and this session added
+the 45678 RBI decode (robot IP/MAC/pairing/appid straight from the payload) with
+the pairing reply on 56789 — host tests pass against the keystream golden and
+the 3DS build is clean. Hardware verification of all of it is pending.

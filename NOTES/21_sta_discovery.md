@@ -342,24 +342,94 @@ firmware's own path; anything else that puts an address on `wlan0` also satisfie
 
 ---
 
-## 21.7 App-side corroboration (weak — INFERENCE)
+## 21.7 App-side confirmation — the app **listens** on 45678 (VERIFIED, 2026-12-09)
 
-`out/apk/lib/arm64-v8a/libil2cpp.so` (AArch64) has exactly two immediates equal to `0xb26e`:
+The earlier AArch64-immediate evidence (`0xb26e` twice in `libil2cpp.so`, no listener proof) is
+superseded by the decompiled Windows app, which contains the same protocol implementation in C#:
 
-- `0x19eaa78`: `mov w8,#0xb26e ; str w8,[x19,#0x10]` — a constructor defaulting an object field to
-  **45678**.
-- `0xd6c6cc`: `mov w1,#0xb26e ; mov x2,xzr ; b #0x19ea350` — a tail call passing 45678 as the first
-  argument.
+- `out/winapp_decompiled/DJI/DJIConnectionController.cs`:
+  `RM_UDP_SERVER_PORT = 45678`, `RM_UDP_CLIENT_PORT = 56789`;
+  `mUDPServer = new DJIUDPServer(RM_UDP_SERVER_PORT)` (line 149).
+- `out/winapp_decompiled/DJICore/DJIUDPServer.cs`:
+  `m_ServerSocket.Bind(new IPEndPoint(IPAddress.Any, m_ServerPort))` (line 44) and
+  `m_ServerSocket.EnableBroadcast = true` (line 46) — a real **listener on 45678**, not a
+  unicast send to an advertised port.
+- `DJIRobotBroadcastMessage(byte[])` (same file as `DJIConnectionController.cs`, lines 26–52):
+  first runs `DJICommonAlgorithm.SimpleDecrypt(data)`, then requires `data[0]==90 && data[1]==91`
+  (0x5a 0x5b after XOR decryption — the firmware beacon magic), `data.Length >= 24`,
+  `IsPairing = data[2] & 1`, `IP = data[6..9]`, `MAC = data[10..15]`,
+  `AppID = BitConverter.ToUInt64(data, 16)` — a byte-for-byte match of the firmware's 24-byte RBI
+  (§21.1).
+- Pairing ACK: `DJIConnectionController.cs:459-460` — `Send ACK To IP … With Data: AppID` via
+  `mUDPServer.SendDataTo(mConnectingIP, RM_UDP_CLIENT_PORT /*56789*/, AppID bytes)`, matching the
+  firmware's 56789 pairing-reply receiver (§21.1, §21.6).
 
-No hits at all for 40927, 56789 or 10607 in `libil2cpp.so` or `libunitybridge.so`, and neither site
-is attributed to a named routine (these are file offsets; the section-header mapping was not
-resolved). So the app-side default port is corroborated, the app-side listener is not proven.
+**Keystream identity (VERIFIED).** The app decrypts with `DJICommonAlgorithm.SimpleDecrypt` /
+`DJIAlgorithmImpl.SimpleDecrypt` (`out/winapp_decompiled/Internal/DJIAlgorithmImpl.cs`):
+`b = (b + 7) ^ 0xB2`, key init 7. The firmware `encode` (§21.1) is `key = 7; buf[i] ^= key;
+key = ~((key + 7) ^ 0x4D)`. Since `~x = x ^ 0xFF` and `0x4D ^ 0xFF = 0xB2`, the two are the same
+self-inverse stream. The XOR-key-7 observation from the live capture is exactly this.
 
-## 21.8 Not established
+Note: `captures/app_all.pcap` is linktype 113 (Linux SLL, IP starts at byte 16), and it contains
+only UDP 10607↔10608 — no 40927/45678 beacons were captured, so the packet-level evidence for the
+RBI listener is the C# code above plus the prior on-robot `netstat`/beacon observations, not this
+capture.
 
-- Timer period units (`500000` → 0.5 s is an assumption).
-- Which SME event id maps to `wifi_sta_enabled → wifi_sta_connected` (the events are `#define`s, not
-  in DWARF; `wifi_sta_*_processmsg` dispatch on bit masks such as `0xa8c00` / `0xc00000`).
-- The xref that hands `/data/misc/wifi/sockets/wlan0` to `wpa_ctrl_open`.
-- Whether the app listens on 45678 or sends the RBI to a unicast port it advertises — the robot only
-  ever broadcasts to `prefer.session_rport`.
+## 21.8 Resolved open questions (2026-12-09)
+
+All three previously-unestablished static questions are now answered from the binaries:
+
+### Timer period units — microseconds (VERIFIED)
+
+Both timer worker paths in `libduml_osal.so` convert the descriptor period with the literal
+`1000000` (raw word at `0x2264` and `0x2988` = 1000000):
+
+- Interrupt-timer worker (`duss_osal_int_create` worker, objdump around `0x20cc–0x20de`):
+  `sdiv/udiv r?, r5, #1000000` → quotient accumulated as `timespec.tv_sec` at `[r4+0x2c]`,
+  remainder `× 1000` accumulated as `tv_nsec` at `[r4+0x30]`, then `clock_gettime(CLOCK_MONOTONIC)`
+  (`0x2112`) and `clock_nanosleep(timer, &ts)` (`0x217a`).
+- The `pthread_cond_timedwait` worker (`0x2830` region, mislabeled `duss_osal_msgq_send` by the
+  nearest-PLT heuristic): same divide-by-1000000, `mla r6, #1000, remainder, ns` → ns timespec,
+  `pthread_cond_timedwait` at `0x28f6`.
+
+So a descriptor period `P` means `P µs`. `session_broadcast_timer`'s `0x7a120 = 500000` → **500 ms
+= 2 Hz**, which matches the observed beacon rate on 40927. The `snr_sched_timer`, `mac_stat_timer`
+and `interf_timer` use 1000000 → 1 s periods. (`lqi_sched_timer` uses a different literal.)
+
+### SME event ids and the connected-state dispatch (VERIFIED)
+
+From `wifi_parse_event` (net_wifi.c) string comparisons and event sends via `net_sme_send_event`
+(`0x3bac`):
+
+| wpa_supplicant string | SME event id |
+|---|---|
+| `CTRL-EVENT-CONNECTED` | `0xd` |
+| `CTRL-EVENT-DISCONNECTED` | `0xe` |
+| `pre-shared key may be incorrect` | error `0x35` (stored at `[r6+0xacc]`) |
+| `reject due to mismatch with WPA/WPA2` | `0x36` |
+
+The dispatcher filter (disall.txt ~`0x6644`) accepts event bits `0xa8c00` = {10, 11, 15, 17, 19}
+plus `0xc00000` = {22, 23}, plus a separate bit-13 test (`lsls r0,#18; bpl`) — so **event 13
+(`0xd`, CONNECTED) passes into `wifi_sta_connected_state_processmsg`, event 14 (`0xe`,
+DISCONNECTED) does not** (it is handled from another state). Inside
+`wifi_sta_connected_state_processmsg` (`0x68e0`) the handler is a TBB jump table over events 8–23:
+events 8/10/15/17 dispatch the message (`0x19a18`), event 11 calls the QR decode routine (`0x5ef8`,
+whose literal is `_size is error. decode_qrcode_size = %d`) then `sleep(1)` — the scan-QR path —
+event 14 also dispatches, and the remaining ids fall through to a log-only default.
+
+### The `wpa_ctrl_open` path argument (VERIFIED)
+
+`wifi_init_monitor` (`0xbb71`) resolves both control sockets up front:
+`r8 → "/data/misc/wifi/sockets/wlan0"` (STA supplicant ctrl, string at `0x1cd64`) and
+`sb → "/data/misc/wifi/hostapd/wlan0"` (AP/hostapd ctrl, string at `0x1cd46`). A retry loop
+(`usleep(500000)` between attempts, 10 tries) picks one by mode: `[r6+8] == 1` → AP path, else STA
+path, and calls `wifi_connect_to_supplicant(ctx, path)` (`0xbc34`). Inside
+`wifi_connect_to_supplicant` (`0xb8f0`), the arg `r1` is copied to `r5` and passed unchanged to
+`wpa_ctrl_open` at `0xb9b0` (`mov r0, r5` at `0xb9ae`) — the socket path is the caller's, not a
+hidden constant. A `socketpair` is also created per connection ("monitor pair socket init as %d %d").
+`wpa_supplicant` itself is launched via `execl /system/bin/wpa_supplicant` (~`0x608a`).
+
+## 21.9 Not established
+
+- On-hardware confirmation of the above (robot not attached): `netstat -lu` on the robot showing the
+  40927/45678 listeners, and a beacon capture on the AP interface.

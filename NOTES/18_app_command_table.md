@@ -170,6 +170,48 @@ Cheapest ways to close one, in order:
 3. Grep the app binary for the id near the cmdset byte: `tools/arm64_lib.py` on
    `out/apk/lib/arm64-v8a/libunitybridge.so` (needs `python3.10`, which has capstone).
 
+### 5.1 Attribution pass, 2026-12-09 (offline evidence, no hardware)
+
+Four of the eight were pushed as far as static evidence allows. **None earned a wire-table name**;
+`unified_commands.json` is unchanged. Labels below follow the repo convention.
+
+**`02/e4` CAMERA — camera-status push. INFERENCE.**
+All 339 frames carry the same 44-byte arg `0000010000100000 64 00…` (byte 2 = 0x01, byte 5 = 0x10,
+byte 8 = 0x64). The firmware's `dji_camera` contains a pair of push timers with the literal strings
+`push_cam_stat_timer` / `cs_push_cam_stat` / `push_rm_camera_stat_entry` and
+`push_storage_info_timer` / `cs_push_storage_info` (rodata `0xeda1f–0xeda7b`); the
+`push_storage_info` function at ~`0x34f84` memsets a 20-byte struct before sending. The Windows app
+listens on `DJIKeys::DJICameraSDCard*` / `DJICameraIsShootingPhoto` / `DJICameraCurrentRecordingTime-
+InSeconds` keys. A 44-byte mostly-static camera state push at push rate fits; the exact field layout
+does not. The census candidate `RM/MEDIA_SOUND_RECOGNIZE_PUSH` (SDK `DUSS_MB_CMD_RM_MEDIA_SOUND_
+RECOGNIZE_PUSH = 0xE4`) is a **different cmdset** and is rejected — this is exactly the id-reuse trap
+§5 warns about.
+
+**`3f/03` RM — link counter(s), 1 Hz. INFERENCE.**
+12-byte push, first 4 bytes always 0, then two LE u32s: one oscillates 838–842 (13 unique values over
+68 frames, non-monotonic — a quality-like measure), the other climbs 2000→2012 across the session
+(a cumulative counter). The firmware has four 1-second timers (`snr_sched_timer`, `mac_stat_timer`,
+`interf_timer`, period literal 1000000 µs) and the app exposes `DJIWiFiLinkSNR`,
+`DJIWiFiInterfere` (values 1–4: 环境干扰/图传干扰/遥控干扰/弱信号 — `SystemRMConnection.cs:124`) and
+`DJISDRLinkSNR`. Rate and shape are consistent with a link-quality/counter push; the byte→meaning
+mapping is unproven.
+
+**`3f/0e` RM — heartbeat/status, 1 Hz. INFERENCE (strongest of the four).**
+68 frames, **one unique** 20-byte payload: `0000 96440000 9644 3200 3200 0000…` — two constant u32
+(0x9644 = 38468, twice) and two constant u16 (0x32 = 50, twice), rest zero. Byte-identical at 1 Hz
+is the §5 closure rule #1's heartbeat signature. The app enables the push explicitly via
+`DJIKeys::DJIWiFiLinkSNRPushEnabled` (`ViewWiFi.cs:39`). Constant values argue for a
+static-status/heartbeat rather than live telemetry.
+
+**`07/3f` WIFI — unresolved. GUESS.**
+3 frames, 2-byte arg `0000`, no firmware handler located, no app key that maps cleanly (the WIFI set
+in the SDK stops naming at 0x3B). Nothing in static evidence assigns it a meaning; leave unnamed.
+
+Negative result worth recording: wire ids are **adjacent bytes** in the header (`cmd_set` at byte 9,
+`cmd_id` at byte 10), never packed u32/u16 constants, so binary greps for packed encodings find only
+incidental hits — `libunitybridge.so` hits for `0x3f03`/`0x3f0e`/`0x2e4` were inspected and none
+corresponds to a command dispatch site.
+
 ## 6. Limits of this table
 
 * Counts are one session each. The 1 Hz pushes are safe to treat as rates; the 0.03 Hz rows are

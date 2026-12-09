@@ -317,5 +317,38 @@ SendEvent(event);
 - **VERIFIED**: QR generation direction (app displays, robot scans — `ViewRMConnectionMobileNew.cs` + firmware `decode_qrcode`)
 - **VERIFIED**: QR payload layout (`GetQRMessage`, `DJIConnectionController.cs:228`)
 - **VERIFIED**: STA root cause (NOTES/21: `broadcast_session` gate + supplicant SME path; firmware-verified)
-- **INFERENCE**: RBI de-obfuscation on the app side uses the same XOR keystream
+- **VERIFIED**: RBI de-obfuscation on the app side uses the same XOR keystream
+  (`DJIRobotBroadcastMessage` calls `DJICommonAlgorithm.SimpleDecrypt` before checking
+  `data[0]==90 && data[1]==91`, i.e. the decimal literals of the `5a 5b` beacon magic — NOTES/21
+  §21.7; the firmware/app keystream identity proof is in §21.7 too)
+
+---
+
+## 8. The `.dji0` section — decryption attempt, 2026-12-09 (NEGATIVE RESULT)
+
+`unitybridge.dll` was extracted from the Inno installer with `innoextract -d win_exe/extracted
+-I "app/RoboMaster_Data/Plugins/unitybridge.dll"` (13 MiB PE, 9 sections). Section map:
+`.text 0x9b0020`, `.rodata`, `.rdata 0x2406f8`, `.data`, `.pdata` (0x50418), `_RDATA`,
+**`.dji0` (vaddr 0xffd000, size 0x50bc8)**, `.reloc`, `.rsrc`.
+
+What was tested on the raw `.dji0` bytes:
+
+- **Not the DJI XOR keystream.** Applying the firmware/app `encode` stream (key=7,
+  `key = ~((key+7)^0x4d)`) produces high-entropy output identical in character to the ciphertext.
+- **Not a repeating-key XOR of `.rdata` or `.data`.** Byte-wise XOR against both sections yields no
+  constant or short-period key (top XOR bytes 0x00/0x11/0x80 only, i.e. plaintext-ish coincidence).
+- **Not block-ECB of a small table.** 16-byte blocks are essentially all unique (only 3 zero blocks).
+- **No zlib stream, no .NET `BSJB` metadata magic, no in-image pointers** in the first 0x7b0 bytes.
+- Byte distribution is uniform-ish (256 unique values, 84k zero bytes = padding tail).
+
+Structural clue: PE data directory 3 (the exception/`.pdata` directory) declares
+`rva 0xffd7b0, size 0x50418` — i.e. it points **into `.dji0`** (0x7b0 bytes past its start) with
+exactly the `.pdata` section's size. So the real exception table — the thing that would give
+function-level attribution for the native immediate scan — lives inside the encrypted section, and
+the visible `.pdata` section is the decoy. Decryption is done by loader/bridge code at runtime; no
+static key was found in the file.
+
+**Conclusion:** function-level attribution of `out/winapp_native_commands.json` stays blocked. The
+Android `libunitybridge.so` census (112 attributed pairs, NOTES/23 §3) is the working alternative,
+and `out/unified_commands.json` remains the authoritative wire table.
 - **NOT WIRE-LEVEL**: the DJIKeys→wire-command mapping inside `unitybridge` — use `out/unified_commands.json` for wire pairs
