@@ -872,6 +872,9 @@ comes back from `ProcessNALUnit`. `0xD9617109` is in neither list, and the table
 own pattern (status `0x17000+n` for the documented statuses, `0xD961710F` for
 "invalid configuration") makes `0x109` a different failure, not a variant of the
 configuration one. So MVD is not reporting that a field failed validation.
+(Run 5, §1.4.8, supersedes this reading entirely: decoded with the right bit
+layout, `0x109`/`0x10D`/`0x10E` are all MVD's own module-92 codes, and the rule
+they encode is geometric — out == in — not field-level.)
 
 That leaves *when* the config is sent, and it is the one structural difference left
 between this harness and the only known-working sequence. The example's loop feeds
@@ -981,7 +984,110 @@ fixture with an explanation.
 
 What is still open is the actual design question — multi-slice, no-IDR, and the
 720p reference budget — because `B`..`F` and `H`..`K` have never produced a
-verdict. Run 5 should: the decoder half was already working in run 4.
+verdict. The decoder half was already working in run 4; what run 5 had to
+answer first was whether anything was left to explain about SetConfig once the
+duplicate `0x00180000` was dropped.
+
+#### 1.4.8 Run 5 on hardware: the geometric rule — SetConfig refuses out ≠ in (VERIFIED on hardware)
+
+Run 5 changed one thing: `cmd18.txt=0`, dropping the harness's post-init copy
+of MVD command `0x00180000`. The dfbf86f disassembly had established that
+`mvdstdInit()` already sends it in order, so the harness copy is a duplicate,
+and the open question was whether sending it twice was what left MVD in a
+state that refuses SetConfig wholesale. It was. Over the whole run — one
+fixture (`G_small`, 320×240), fourteen variants tried at two probe points,
+twenty-eight SetConfig calls — `0xD9617109` appears **zero times**, where run
+4 returned it for every call. With the duplicate gone, SetConfig became
+evaluable again, and what it evaluates is geometry.
+
+**The rule: `MVDSTD:SetConfig` refuses every config whose output geometry
+differs from its input.** Twenty-two of the twenty-eight attempts had out ≠ in
+and all twenty-two came back `0xD961710d`, at both probe points, zero
+exceptions: `ours` (320×240 in, 240×400 out), `mvd-own+dims`, `mvd+skater`,
+`ours+out1`, `ours+crop`, `ours+ovr`, `ours+all`, `ours+a8`, `ours+range`,
+`ours+skater`, `ours+smallin` — eleven distinct field combinations, all
+refused identically. Six attempts had out == in; five were accepted
+(`ours+ex` 240×400/240×400 at both points, `ours+bigout` 320×240/320×240 at
+both points, and `mvd-own` at probe 2, whose bytes were by then MVD's live
+state), and one was refused: MVD's own pristine default at probe 1, `in
+720×576 out 720×576`, with `0xD961710e`.
+
+Decoded with 3dbrew's result layout — desc bits 0–9, module bits 10–17,
+summary bits 21–26 — all three codes are MVD's own module-92 codes,
+`(0xD961710D >> 10) & 0xFF = 0x5C = 92`, with descs `0x09`, `0x0D`, `0x0E`.
+Only `0xD961710F` ("Invalid configuration") is documented; these three are
+MVD-internal, and the run gives them meanings:
+
+- `0xD961710d` — output geometry differs from input geometry. Purely
+  geometric: twenty-two of twenty-two, both probe points, and no field
+  besides the dimensions varied among the refusals.
+- `0xD961710e` — fired exactly once, against MVD's pristine default, which is
+  in==out but carries `physaddr_outdata0 == 0` and `output_type == 0x00041001`
+  — a value matching none of libctru's documented output types (YUYV422
+  `0x00010001`, BGR565 `0x00040002`, RGB565 `0x00040004`). Which of the two
+  fields is the trigger is the one question the variant table cannot isolate:
+  `mvd-own` differs from the pristine default in both at once, and at probe 2
+  it differs in neither, because by then its bytes are bigout's. The next run
+  adds `mvd-own+out0` — MVD's pristine state with only `physaddr_outdata0`
+  filled — at probe 1. Accepted ⇒ `out0 == 0` was the trigger; refused
+  `0x710e` ⇒ `0x41001`, or another default field, is.
+- `0xD9617109` — not a field rule at all. Run 4 returned it for all
+  twenty-eight attempts; run 5, with the duplicate dropped, for none. The
+  duplicate was leaving MVD in a state where SetConfig is refused wholesale —
+  the "wrong state" reading §1.4.7 left open was the right one.
+
+**SetConfig genuinely stores what was sent, and keeps it.** Probe 2 opens with
+a GetConfig, and the bytes it returns are `ours+bigout` verbatim: `in 320×240
+out 320×240 in_type 00020001 out_type 00040002 out0 2022c000` — `0x2022c000`
+is the output buffer's physaddr, per the same log's `outbuf 3022c000 / phys
+2022c000` line — plus `flag_x104 = 1`, `output_width_override` /
+`output_height_override = 320/240`, and `x0A8 = 1` inherited from `ours`.
+Every word `tweak_ours_bigout` sent is in the live state exactly as sent. So
+the old run's summary line "MVD keeps its own 720x576 default" was wrong —
+MVD took `ours+bigout` at probe 1 and held it — and the timing question the
+probe-2 design was built around is settled: MVD takes a config when it is
+offered and keeps it. Probe 2's `mvd-own` acceptance shows the same rule from
+the other side: the config MVD handed back was in==out with a filled output
+buffer, and it was accepted.
+
+**The twenty-four render failures were the harness's own fallback, not
+MVD's.** The old table marked `usable` per variant at compile time, and the
+only two variants MVD accepted — `ours+ex`, `ours+bigout` — were both marked
+unusable: `ours+ex` because its fixed 240×400 geometry matches no fixture,
+`ours+bigout` because whether its output fits the buffer depends on the
+stream and a compile-time flag cannot say so per-fixture. No variant was
+chosen, so the render path fell back to `cfg_ours` — the in≠out config MVD
+had refused at probe 1 — and `mvdstdRenderVideoFrame()` sends SetConfig
+before it renders, so every frame-ready NAL re-sent a refused config:
+twenty-four `0xD961710d`, one per FRAMEREADY. Meanwhile a raw
+`ControlFrameRendering` (`0x00090042`), issued with no SetConfig at all
+against MVD's actual live config — bigout — returned `0x00017000` after the
+BUSY loop. Rendering was never the problem; the fallback was.
+
+The decoder was healthy throughout, as run 4 had shown: 28 NALs,
+`PARAMSET=3`, `INCOMPLETE=1`, `FRAMEREADY=24`, no crash, no `0x7109`. What
+remained was delivery: a config MVD accepts, a render that returns OK, and
+the picture in the output buffer.
+
+The harness now decides usability at runtime rather than at compile time.
+`cfg_unusable()` rejects a variant unless its input is the stream's geometry,
+its output equals its input — MVD's rule — and its BGR565 output fits the
+output buffer (`outwidth * outheight * 2 <= OUT_BYTES`), the last because
+`ControlFrameRendering` DMAs to `physaddr_outdata0` with no length check. The
+winner is re-sent last, tracked as `cfg_last_ok` and named in the log, so the
+log says which config is actually live. The render is gated on the live
+config's output fitting the buffer and pointing at it; otherwise it is skipped
+and counted (`render_skip`) — the safe verdict for streams whose in==out
+output exceeds the buffer, like 864×480 (829440 B) or 720p (1843200 B)
+against a 192000 B buffer. The frame-store-overrun guard compares the
+stream's macroblock count against `cfg_last_ok`'s geometry rather than the
+fixture's own. For `G_small` this flips the outcome: `ours+bigout` — 320×240
+in and out, 153600 B — is usable and live, and the renders that returned
+`0x710d` in run 5 should return `0x17000` and land the picture in the output
+buffer. Still open: the `0x710e` trigger above, and the design questions
+§1.4.7 left — multi-slice, no-IDR, and the 720p reference budget — which now
+need fixture runs with a live config in place; `B`..`F` and `H`..`K` still
+have no verdict.
 
 ### 1.5 Who owns UDP 10607 — `dji_sw_uav` is a bridge, not a server (VERIFIED statically)
 
