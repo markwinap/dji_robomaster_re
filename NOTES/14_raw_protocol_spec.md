@@ -1089,6 +1089,54 @@ buffer. Still open: the `0x710e` trigger above, and the design questions
 need fixture runs with a live config in place; `B`..`F` and `H`..`K` still
 have no verdict.
 
+#### 1.4.9 Run 6 on hardware: video delivered — the blocker is cleared (VERIFIED on hardware)
+
+Run 6 is run 5's setup — `cmd18.txt=0`, `G_small` 320×240 — with the
+runtime-usability harness. Every prediction held.
+
+**The live config is named and verified.** Probe 1 tried fifteen variants:
+three accepted — `ours+ex` and `mvd-own+out0`, both refused a live role by
+"input geometry is not the stream's", and `ours+bigout`, "accepted and usable
+for a 320x240 stream". The winner was re-sent (`re-send ours+bigout:
+0x00017000`), and the harness then read MVD's state back and diffed it against
+the bytes it sent: "sent vs mvd now, differing words: (0 words differ)". The
+live config is byte-for-byte what was sent — direct proof of the store-what-
+you-sent property run 5 had to infer from probe 2. Probe 2 never ran: MVD took
+a config at probe 1 and kept it, which is the timing question settled from the
+other side.
+
+**The `0x710e` trigger is `physaddr_outdata0 == 0`.** The discriminator did
+its job. `mvd-own` — MVD's pristine default, `out0 == 0`, `output_type
+0x41001` — was refused `0xD961710e` again. `mvd-own+out0`, byte-identical
+except `physaddr_outdata0` filled with the output buffer's physaddr, was
+**accepted** (`0x00017000`). The two variants differ in exactly one word, so
+the trigger is that word: MVD refuses a config with a zero output-buffer
+address, and `output_type 0x41001` is acceptable to it. The geometric rule
+completes to: accepted ⟺ out == in **and** out0 != 0.
+
+**Video was delivered.** 28 NALs, `PARAMSET=3`, `INCOMPLETE=1`,
+`FRAMEREADY=24`, and `frames rendered 24, render failures 0, renders skipped
+0` — verdict "decoded". Every render went through `mvdstdRenderVideoFrame()`
+with the live `ours+bigout` config and `physaddr_outdata0` pointing at the
+output buffer (`0x2022c000`); each success was cache-invalidated and blitted
+to the top screen. The twenty-four `0xD961710d` renders of run 5 were the
+harness's fallback re-sending `cfg_ours`, and they are gone. The known log
+artifacts are unchanged and still explained: NAL 4's IDR came back
+`0x17004` INCOMPLETEPROCESSING with nothing consumed (the remaining-field
+misread, §1.4.7), NAL 5's `remaining=4294949400` is the same misread, and
+NAL 6's trailing 1 byte is the next start code's zero.
+
+What this unlocks is the design half of the program's questions, now that a
+config can be live: multi-slice (`B`), no-IDR (`C`..`F`), and the 720p
+reference budget (`H`..`M`). With one caveat those fixtures hit first: for
+864×480 and 720p streams no variant is usable today, because in==out output
+(829440 B, 1843200 B) exceeds the 192000 B output buffer, so renders are
+skipped and only the histogram is produced. Growing `OUT_BYTES` — linear has
+~26 MB free after `mvdstdInit` — is the harness change they need. The picture
+is sideways and aspect-distorted by design (a 320×240 output blitted as
+240×400); the geometry mapping is the remaining cosmetic step before the
+driving-station integration.
+
 ### 1.5 Who owns UDP 10607 — `dji_sw_uav` is a bridge, not a server (VERIFIED statically)
 
 `dji_sw_uav` is the whole 10607 service and it is tiny: 96 symbols, of which 8 are real code
