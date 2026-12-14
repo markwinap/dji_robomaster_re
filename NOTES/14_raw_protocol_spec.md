@@ -1295,7 +1295,107 @@ The DPB shrinks 6 × 1,382,400 → 2 × 1,382,400 B (~8.3 MB → ~2.8 MB).
 
 Every remaining design fixture (`B`..`M`) is 720p, so all of the design
 questions — multi-slice, no-IDR, reference budget — wait on `H`'s outcome or
-the 720p-unsupported declaration.
+the 720p-unsupported declaration. *(Run 9's outcome: §1.4.12 — `H` faulted
+with the same signature, now dump-proven; candidate 2 is dead and 720p is
+declared unsupported.)*
+
+#### 1.4.12 Run 9 on hardware: `H` (refs=1) faults identically — 720p is unsupported, and the dump proves it
+
+Run 9 = fixture `H` (720p, refs=1, 314,020 B, 600 kbit/s), `cmd18.txt=0`,
+the comment-fixed build of `1eb2c88` (commit `7a36bc2`; no behavior change).
+
+**The log is runs 7/8's, word for word, down to the failure point.** Probe
+table identical — 13 of 15 accepted, the only refusals `mvd-own` (`0x710e`)
+and `ours+smallin` (`0x710d`); `ours+bigout` (in = out = 1280×720) accepted,
+usable, live, 0-word diff. NALs 1–3 PARAMSET. NAL 4, the IDR — now only
+30,413 B (refs=1 and 600 kbit/s shrink it from A's 72,540 B) — buffered
+`0x17004` `remaining=30413`, logged "0 of 30413 B consumed: skipped, not
+split": the run-7 fix held, no re-feed, no fault on the IDR. The log ends
+line 91 at "nal 5 t1 5186 B": the app died feeding the **first P slice**,
+with a live, accepted 720p config in place — the same point runs 3 (`M`) and
+8 (`A`) died.
+
+**This time there is a Luma dump** (`crash_dump_00000001.dmp`, 792 B, arm11
+core 1) — the 720p signature that runs 3/7/8 could only infer from log
+position is now dump-proven, and it is the §1.4.6 signature exactly:
+
+- process `mvd`, titleid `0004013000004102` (the fault is inside the
+  service), exception type 3 (data abort), `pc = 0x0010f530`, `far = 0`,
+  `dfsr = 0x00000805` (translation fault, second level), `r0 = 0`,
+  `r1 = 0x001517e0` = 1,382,368 = 1280×720×3/2 − 32.
+- The faulting instruction (ARM, spsr.T=0) is a **zero-fill loop storing to
+  NULL**: `10f52c subs r1, r1, #32` / `10f530 stmiacs r0!, {r2,r3,ip,lr}`
+  with r2=r3=ip=lr=0 — 16 B per store, r1 counting down from exactly one
+  720p frame (1,382,400 B) in steps of 32. MVD is clearing a frame buffer it
+  was handed as NULL.
+- The stack carries **H's own NAL sizes** — 30,413 (nal 4's IDR), 5,186 (nal
+  5's P slice, appearing four times) — plus 1,382,400 (the frame size) and
+  230,400 (one chroma plane, 640×360). The crash is definitively inside the
+  first P slice's processing, with 720p frame arithmetic live on the stack.
+- `r4 = 0xffff8001` and `r5 = 0x303ef300` (a linear vaddr) match the register
+  shape of the §1.4.7-era dump (`r4 = ffff8001`, `r5 = 3025bf00`).
+
+**The DPB theory is dead.** H's DPB is 2 × 1,382,400 B ≈ 2.8 MB (refs=1) —
+a third of M's ~8.3 MB (refs=5) — and it faulted at the same instruction with
+the same registers. §1.4.11's candidate 2 (lazy DPB allocation failure,
+ref-count-driven) is refuted: the fault is not ref-count-driven. Fixtures
+`I`..`K` (refs 2..4) are no longer worth a run — there is no budget to map,
+because the limit is per-frame, not total.
+
+**Candidate 1 is what remains, and the pixel table now has its mechanism.**
+The pristine store is 720×576 → 622,080 B/frame. `L` (864×480 = 414,720 px =
+622,080 B/frame) fits the store's per-frame size *exactly* — that is why run
+3's `L` survived; `G` (115,200 B/frame) fits trivially; 720p (1,382,400 B/
+frame = 2.22× the store frame) has nowhere to live. SetConfig changes the
+geometry MVD *stores* (0-word diff, runs 7/8/9) but not the store itself —
+3dbrew: "The configuration doesn't seem to change at all while SKATER is
+running video processing". The IDR is buffered (§1.4.7) and never decoded;
+the first P slice is the first real frame fill, and a frame of the configured
+720p geometry has no slot in a store built for 720×576 — the frame pointer
+comes back NULL and the fill faults at `far = 0`. (The dump's NULL, not an
+overflow past a valid frame, says the frame-acquisition path returned NULL —
+the store has no frame matching the configured geometry.)
+
+**Verdict: 720p is unsupported in this MVD state.** The ceiling is the
+pristine 720×576 frame store (622,080 B/frame, 414,720 px). Any stream whose
+per-frame size exceeds it faults on the first decoded frame regardless of
+config acceptance, ref count, bitrate, or NAL size. The exact pixel ceiling
+is not pinned — the only data point at the boundary is 414,720 px (survives)
+and the next one tested is 921,600 px (faults) — but 720p is 2.22× over, and
+no wire-level or harness-level lever resizes the store: `mvdstdInit` takes no
+geometry (`MVDSTD_InitStruct` has no geometry field), `SetConfig` stores but
+does not resize (proven, 0-word diff, still faults), and no MVD command
+resizes a frame store (3dbrew's table; `SetupOutputBuffers` /
+`OverrideOutputBuffers` are unused by SKATER, §1.4.7, and are output-buffer
+APIs, not frame-store APIs). The work buffer was ruled out (run 2: 200% of
+MVD's sizing still faults; `mvdstdInit` returns OK).
+
+**Pivot (pre-agreed in §1.4.11).** The robot's picture size is not reachable
+over the wire (§1.4.5 — `dji_camera -r width*height` is a command-line
+argument, launched with no args). Two routes, both requiring hardware the
+user controls:
+
+1. **Root shell on the robot**, relaunch `dji_camera` at ≤ 720×576 (e.g.
+   `-r 720*576` or smaller). The stream then fits the 3DS's store as-is and
+   every wire-level finding in §1.4 applies unchanged.
+2. **Transcode on a companion box** (720p → ≤ 414,720 px, ideally ≤ 720×576)
+   before forwarding to the 3DS.
+
+Either way the 3DS-side video path is proven for streams ≤ 720×576: runs 5–9
+establish the full chain — config acceptance rule (out ≤ in per dimension AND
+out0 ≠ 0), slice buffering, PARAMSET handling, IDR→P decode (run 6 delivered
+24 frames at 320×240; run 3's `L` decoded at 864×480), and render. What
+remains is source-side picture size, not the 3DS.
+
+**Dump archaeology, for the record.** The SD's `crash_dump_00000000.dmp`
+(668 B, Dec 3) is a *different* fault — `pc = 0x001034ec`, `far = 4`, a
+NULL+4 load (`ldr r1, [r1, #4]` with r1=0, a pointer-chain walk), with L's
+IDR/P sizes (54,218 / 11,088) on the stack. It is not the 720p signature and
+predates runs 7–9; it is kept as-is. The runs 3/4 signature was recorded from
+the repo's `tests/crash_dump/` copies (§1.4.6 decoded run 1's, §1.4.7
+describes the surviving `crash_dump_00000001.dmp` there), which have since
+been cleaned (that directory is gitignored); run 9's dump is the first one on
+record that proves the signature directly.
 
 ### 1.5 Who owns UDP 10607 — `dji_sw_uav` is a bridge, not a server (VERIFIED statically)
 
