@@ -783,10 +783,14 @@ consumed *part* of a NAL, which is what 3dbrew's `remaining_size` ("total remain
 data ... `Buffer_end_pos = bufsize - this value`") reads like the caller should do; (b) re-sends a NAL it
 consumed *none* of in pieces from `sdmc:/mvd/chunk.txt` (default 65536), which is how a per-call input cap
 would show up; and (c) sends MVD command `0x00180000` after `mvdstdInit`, which 3dbrew's H.264 init
-procedure lists between `0x00050100` and `0x001B0040` and which libctru never sends — verified by
-disassembling libctru's `mvd.o` and looking for the command-header words in each function's literal pool,
-the same check that confirms `mvdstdProcessVideoFrame` = `0x00080142`, `mvdstdRenderVideoFrame` =
-`0x00090042` (`ControlFrameRendering`) and that libctru keeps the `0x0..0x12` sequence number SKATER uses.
+procedure lists between `0x00050100` and `0x001B0040`.  An earlier pass here claimed libctru never sends
+it, on the strength of a literal-pool scan for command-header words; that scan misses this one, because
+`mvdstdInit()` materialises the header as a decimal immediate (`mov r3, #1572864` = `0x00180000`, at
++0x150, stored as the command word and sent) rather than as a pool word.  Read instruction by instruction,
+libctru **does** send `0x00180000` in order, between `0x00050100` and `0x001B0040`, exactly where 3dbrew
+lists it — so the harness's post-init copy is a duplicate, not the only send.  The same reading confirms
+`mvdstdProcessVideoFrame` = `0x00080142`, `mvdstdRenderVideoFrame` = `0x00090042` (`ControlFrameRendering`)
+and that libctru keeps the `0x0..0x12` sequence number SKATER uses.
 The fixture matrix was rebuilt around the size observation: the 720p reference sweep (`H`..`K`, refs 1..4,
 plus `M` at refs 5) now runs at 600 kbit/s so that **no** NAL exceeds 64 KB, `A` keeps 1500 kbit/s and is
 the only fixture with oversized NALs, and `L_864x480_ref5` is a control at the size the New 3DS browser
@@ -891,8 +895,11 @@ parameter is worth noting: `moveq r9, #1` on the `syspool == NULL` path, so libc
 passes **1** — the value SKATER uses and the only one 3dbrew says writes output at
 all, since any other "results in no data being written to the output buffer ...
 without any errors being thrown". So MVD is already rendering with its own default
-config before the caller's first NAL, and the harness's own `0x00180000` is
-redundant, which is what its constant `0x17000` in all three runs was telling us.
+config before the caller's first NAL, and `mvdstdInit()` has already sent `0x00180000`
+in order — which makes the harness's post-init copy a duplicate rather than the only
+send.  Its constant `0x17000` in all three runs only shows the command was accepted,
+not that it is side-effect-free; whether that duplicate is what makes `SetConfig`
+fail is exactly what `cmd18.txt=0` tests.
 
 Two smaller things the same disassembly settled. `mvdstdInit()` does `linearAlloc(workbufsize)` **in the
 homebrew process** and hands it to MVD as a static buffer — which is why SYSTEM free never moved by a
